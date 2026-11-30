@@ -63,8 +63,91 @@ async function planFallbackRows(tx: Tx, accountId: string, rows: Row[], stableId
   return { rows: candidates.filter((row) => !known.has(row.dedupHash)), observed: candidates.filter((row) => known.has(row.dedupHash)) };
 }
 
-/** Welche Umsätze neu angelegt werden und welche Bewegung zu welchem Umsatz gehört (neu oder per Alias) */
-export async function planRows(
+type PlannedRows = {
+  insert: Row[];
+  linked: Linked[];
+  fileDays: string[];
+  taken: Set<string>;
+  fallbackRows: Row[];
+  observedHashes: Row[];
+  paypalObserved: string[];
+  paypalMatches: Map<string, string[]>;
+};
+
+type RowPlanningContext = {
+  known: Set<string>;
+  aliases: Map<string, string>;
+  paypal: Map<ParsedTransaction, string[]>;
+  fresh: Map<string, ImportMovement>;
+  eventOf: (transaction: ParsedTransaction) => string | undefined;
+  beforeWindow: (movement: ImportMovement) => boolean;
+  inFiles: Map<string, string[]>;
+  fallback?: { events: ReadonlySet<string>; accepted: ReadonlySet<string>; stableIds: string[] };
+  state: PlannedRows;
+};
+
+async function planRow(tx: Tx, accountId: string, row: Row, context: RowPlanningContext) {
+  const { known, aliases, paypal, fresh, eventOf, beforeWindow, inFiles, fallback, state } = context;
+  const event = eventOf(row);
+  if (event !== undefined && fallback?.events.has(event)) {
+    if (fallback.accepted.has(event)) state.fallbackRows.push(row);
+    return;
+  }
+  if (event === undefined) {
+    const originals = paypal.get(row);
+    if (originals) {
+      const previous = await paypalAbrufBereitsVorhanden(tx, accountId, row);
+      if (previous) {
+        state.paypalObserved.push(previous);
+        return;
+      }
+      const hash = known.has(row.dedupHash) || state.taken.has(row.dedupHash) ? await freeHash(tx, accountId, row, state.taken) : row.dedupHash;
+      state.taken.add(hash);
+      state.insert.push({ ...row, dedupHash: hash });
+      state.paypalMatches.set(hash, originals);
+      return;
+    }
+    // Sobald auch mehrdeutige Zeilen nach Inhalt abgeglichen werden, müssen beide Wege gemeinsam zählen.
+    if (fallback) {
+      state.fallbackRows.push(row);
+      return;
+    }
+    if (known.has(row.dedupHash)) state.observedHashes.push(row);
+    else if (!state.taken.has(row.dedupHash)) {
+      state.insert.push(row);
+      state.taken.add(row.dedupHash);
+    }
+    return;
+  }
+
+  const movement = fresh.get(event);
+  // Bekannt, abgelehnt oder schon einmal in dieser Lieferung: kein Umsatz
+  if (!movement) return;
+  fresh.delete(event);
+  const originals = paypal.get(row);
+  const alias = originals ? undefined : aliases.get(row.dedupHash);
+  const inFile = `${movement.bookingDate}|${movement.amount}`;
+  // Vor dem Fenster und an Tag und Betrag schon aus Datei oder FinTS: mit dieser Zeile verbunden, damit sie verbraucht ist
+  const fromFile = !alias && beforeWindow(movement) ? inFiles.get(inFile)?.shift() : undefined;
+  if (alias) state.linked.push({ movement, transactionId: alias });
+  else if (fromFile) {
+    state.linked.push({ movement, transactionId: fromFile });
+    state.fileDays.push(
+      event +
+        ": Buchungstag " +
+        movement.bookingDate +
+        " vor dem Fenster, mit dem Umsatz gleichen Tags und Betrags aus Datei oder FinTS verbunden, nicht neu angelegt.",
+    );
+  } else {
+    const hash = known.has(row.dedupHash) || state.taken.has(row.dedupHash) ? await freeHash(tx, accountId, row, state.taken) : row.dedupHash;
+    state.taken.add(hash);
+    state.insert.push({ ...row, dedupHash: hash });
+    state.linked.push({ movement, hash });
+    if (originals) state.paypalMatches.set(hash, originals);
+  }
+}
+
+async function prepareRowPlanning(
   tx: Tx,
   accountId: string,
   source: { createdAt: Date; cutoverDate: string | null; provider: string },
@@ -73,7 +156,7 @@ export async function planRows(
   eventOf: (t: ParsedTransaction) => string | undefined,
   windowFrom: string | undefined,
   fallback?: { events: ReadonlySet<string>; accepted: ReadonlySet<string>; stableIds: string[] },
-) {
+): Promise<RowPlanningContext> {
   const known = await knownHashes(
     tx,
     accountId,
@@ -103,76 +186,47 @@ export async function planRows(
     // Mit Stichtag nur Dateien nach der Bindung; eine Bindung ohne Stichtag (vor 3b) gleicht wie bisher mit allen ab
     source.cutoverDate ? source.createdAt : undefined,
   );
-  const insert: Row[] = [];
-  const linked: Linked[] = [];
-  const fileDays: string[] = [];
-  const taken = new Set<string>();
-  const fallbackRows: Row[] = [];
-  const observedHashes: Row[] = [];
-  const paypalObserved: string[] = [];
-  const paypalMatches = new Map<string, string[]>();
-  for (const row of rows) {
-    const event = eventOf(row);
-    if (event !== undefined && fallback?.events.has(event)) {
-      if (fallback.accepted.has(event)) fallbackRows.push(row);
-      continue;
-    }
-    if (event === undefined) {
-      const originals = paypal.get(row);
-      if (originals) {
-        const previous = await paypalAbrufBereitsVorhanden(tx, accountId, row);
-        if (previous) {
-          paypalObserved.push(previous);
-          continue;
-        }
-        const hash = known.has(row.dedupHash) || taken.has(row.dedupHash) ? await freeHash(tx, accountId, row, taken) : row.dedupHash;
-        taken.add(hash);
-        insert.push({ ...row, dedupHash: hash });
-        paypalMatches.set(hash, originals);
-        continue;
-      }
-      // Sobald auch mehrdeutige Zeilen nach Inhalt abgeglichen werden, müssen beide Wege gemeinsam zählen.
-      if (fallback) {
-        fallbackRows.push(row);
-        continue;
-      }
-      if (known.has(row.dedupHash)) observedHashes.push(row);
-      else if (!taken.has(row.dedupHash)) {
-        insert.push(row);
-        taken.add(row.dedupHash);
-      }
-      continue;
-    }
-    const movement = fresh.get(event);
-    // Bekannt, abgelehnt oder schon einmal in dieser Lieferung: kein Umsatz
-    if (!movement) continue;
-    fresh.delete(event);
-    const originals = paypal.get(row);
-    const alias = originals ? undefined : aliases.get(row.dedupHash);
-    const inFile = `${movement.bookingDate}|${movement.amount}`;
-    // Vor dem Fenster und an Tag und Betrag schon aus Datei oder FinTS: mit dieser Zeile verbunden, damit sie verbraucht ist
-    const fromFile = !alias && beforeWindow(movement) ? inFiles.get(inFile)?.shift() : undefined;
-    if (alias) linked.push({ movement, transactionId: alias });
-    else if (fromFile) {
-      linked.push({ movement, transactionId: fromFile });
-      fileDays.push(
-        `${event}: Buchungstag ${movement.bookingDate} vor dem Fenster, mit dem Umsatz gleichen Tags und Betrags aus Datei oder FinTS verbunden, nicht neu angelegt.`,
-      );
-    } else {
-      const hash = known.has(row.dedupHash) || taken.has(row.dedupHash) ? await freeHash(tx, accountId, row, taken) : row.dedupHash;
-      taken.add(hash);
-      insert.push({ ...row, dedupHash: hash });
-      linked.push({ movement, hash });
-      if (originals) paypalMatches.set(hash, originals);
-    }
-  }
+  const state: PlannedRows = {
+    insert: [],
+    linked: [],
+    fileDays: [],
+    taken: new Set(),
+    fallbackRows: [],
+    observedHashes: [],
+    paypalObserved: [],
+    paypalMatches: new Map(),
+  };
+  return { known, aliases, paypal, fresh, eventOf, beforeWindow, inFiles, fallback, state };
+}
 
+/** Welche Umsätze neu angelegt werden und welche Bewegung zu welchem Umsatz gehört (neu oder per Alias) */
+export async function planRows(
+  tx: Tx,
+  accountId: string,
+  source: { createdAt: Date; cutoverDate: string | null; provider: string },
+  rows: Row[],
+  fresh: Map<string, ImportMovement>,
+  eventOf: (t: ParsedTransaction) => string | undefined,
+  windowFrom: string | undefined,
+  fallback?: { events: ReadonlySet<string>; accepted: ReadonlySet<string>; stableIds: string[] },
+) {
+  const context = await prepareRowPlanning(tx, accountId, source, rows, fresh, eventOf, windowFrom, fallback);
+  for (const row of rows) await planRow(tx, accountId, row, context);
+
+  const { state } = context;
   if (fallback) {
-    const stableIds = [...fallback.stableIds, ...linked.flatMap((row) => (row.transactionId ? [row.transactionId] : []))];
-    const planned = await planFallbackRows(tx, accountId, fallbackRows, stableIds, taken);
-    insert.push(...planned.rows);
-    observedHashes.push(...planned.observed);
+    const stableIds = [...fallback.stableIds, ...state.linked.flatMap((row) => (row.transactionId ? [row.transactionId] : []))];
+    const planned = await planFallbackRows(tx, accountId, state.fallbackRows, stableIds, state.taken);
+    state.insert.push(...planned.rows);
+    state.observedHashes.push(...planned.observed);
   }
 
-  return { insert, linked, fileDays, observedHashes, paypalMatches, paypalObserved };
+  return {
+    insert: state.insert,
+    linked: state.linked,
+    fileDays: state.fileDays,
+    observedHashes: state.observedHashes,
+    paypalMatches: state.paypalMatches,
+    paypalObserved: state.paypalObserved,
+  };
 }
