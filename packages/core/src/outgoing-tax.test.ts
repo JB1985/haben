@@ -70,7 +70,7 @@ describe("outgoingTaxClassification", () => {
     expect(outgoingTaxClassification(treatment, null)).toEqual({ kind: "domestic" });
   });
 
-  it.each(["regulaer", "kleinunternehmer", "steuerfrei", "reverse_charge", "drittland", "eu_sonstige", "ausfuhr", "ig_lieferung"] as const)(
+  it.each(["regulaer", "kleinunternehmer", "steuerfrei", "reverse_charge", "drittland", "eu_sonstige", "ausfuhr", "ig_lieferung", "nicht_steuerbar"] as const)(
     "stellt bei %s die ausdrücklich erfasste Anlagenveräußerung voran",
     (treatment) => {
       const input = details({ exemption: { number: "14", letter: "a" }, foreignPlace: { country: "AT", noForeignVat: true }, assetDisposal: true });

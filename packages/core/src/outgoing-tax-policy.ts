@@ -11,7 +11,13 @@ import { vatTerritory } from "./vat-territories.ts";
  * https://www.gesetze-im-internet.de/ustg_1980/__1.html
  */
 export function outgoingTaxIssues(treatment: TaxTreatment, details: OutgoingTaxDetails | null | undefined, kleinunternehmer: boolean): string[] {
-  if (treatment === "nicht_steuerbar") return [];
+  if (treatment === "nicht_steuerbar") {
+    return details?.assetDisposal
+      ? [
+          "Nicht steuerbarer Schadensersatz oder Mahnkosten können nicht zugleich als Anlagenverkauf erfasst werden; setze „Verkauf aus dem Anlagevermögen“ auf „Nein“",
+        ]
+      : [];
+  }
   const issues: string[] = [];
   const place = details?.foreignPlace;
   // Nur der ausdrücklich erfasste tatsächliche Ort zählt hier, niemals die Anschrift des Kunden.

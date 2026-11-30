@@ -53,7 +53,7 @@ export function OutgoingTaxFields(props: TaxFieldsProps) {
     onTreatmentChange(value);
     onReasonChange("");
     // Eine neue Behandlung braucht eine eigene Zuordnung und bei Auslandsleistungen eine erneute Bestätigung.
-    update({ exemption: null, ancillary: null, foreignPlace: null });
+    update({ exemption: null, ancillary: null, foreignPlace: null, ...(value === "nicht_steuerbar" ? { assetDisposal: false } : {}) });
   }
 
   return (
