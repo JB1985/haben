@@ -72,5 +72,11 @@ describe.skipIf(!testDatabaseUrl)("Minijob-Zentrale in der Umsatzliste (Postgres
     expect(detail?.direct?.kind).toBe("sozialversicherung");
     const { lohnverbindlichkeitSaldo } = await import("../lohn/index.ts");
     expect(lohnverbindlichkeitSaldo).toHaveBeenLastCalledWith(expect.anything(), konto, kontenrahmen);
+
+    // Teilweise zugeordnet: Der Rest läge unter dem offenen Betrag, ist aber nicht mehr die ganze Abbuchung
+    const id = je("Beitrag 10/2026")!.id;
+    await bank.allocate(actor, { kind: "gebuehren", transactionId: id, amount: -1_00 });
+    expect((await hinweise()).find((r) => r.id === id)?.hint).toBe("teilweise");
+    expect((await bank.transactionDetail(id))?.direct).toBeNull();
   });
 });

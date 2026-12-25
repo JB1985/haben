@@ -207,7 +207,8 @@ const MINIJOB_ZENTRALE = /knappschaft|minijob/i;
 
 /**
  * Abbuchung der Minijob-Zentrale (Deutsche Rentenversicherung Knappschaft-Bahn-See), höchstens so hoch wie die offenen
- * SV-Beiträge: mehr ließe sich nicht zuordnen.
+ * SV-Beiträge: mehr ließe sich nicht zuordnen. Sie ist Einzugsstelle für Minijobs (§ 28i SGB IV) und darf die
+ * Pauschsteuer mit einziehen (§ 40a Abs. 6 EStG).
  */
 export function suggestSozialversicherung(tx: Pick<MatchTransaction, "amount" | "counterpartyName">, offen: Cents): DirectSuggestion | null {
   if (tx.amount >= 0 || -tx.amount > offen || !MINIJOB_ZENTRALE.test(tx.counterpartyName)) return null;
