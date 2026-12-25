@@ -45,12 +45,15 @@ describe.skipIf(!testDatabaseUrl)("Minijob-Zentrale in der Umsatzliste (Postgres
     return mitHinweisen(rows, await bank.openItems(), await bank.ownAccounts(), konten);
   }
 
-  it("zeigt „Vorschlag“ ohne Bestätigung, nur bis zum offenen Betrag", async () => {
+  it.each([
+    ["SKR03", "1742"],
+    ["SKR04", "3740"],
+  ])("zeigt „Vorschlag“ ohne Bestätigung, nur bis zum offenen Betrag (%s)", async (kontenrahmen, konto) => {
     await leeren(sql)`truncate allocations, bank_transactions, bank_imports, bank_accounts, journal_lines, journal_entries, year_closings, company cascade`;
     await sql`insert into company (id, name, strasse, plz, ort, email, steuernummer, bundesland, kontenrahmen, versteuerung, rechtsform,
                                    kleinunternehmer, datev_berater_nr, datev_mandant_nr)
       values (1, 'Testfirma', 'Hafenallee 3', '28217', 'Bremen', 'rechnung@example.com', '60/145/12345', 'HB',
-              'SKR03', 'soll', 'gmbh', false, '29098', '55003')`;
+              ${kontenrahmen}, 'soll', 'gmbh', false, '29098', '55003')`;
     await bank.importStatement(
       actor,
       dkbCsv([
@@ -65,5 +68,9 @@ describe.skipIf(!testDatabaseUrl)("Minijob-Zentrale in der Umsatzliste (Postgres
     expect(je("Beitrag 10/2026")).toMatchObject({ hint: "vorschlag", bestaetigung: null });
     expect(je("Ein Cent zu viel")?.hint).toBe("belegFehlt");
     expect(je("Gleicher Betrag")?.hint).toBe("belegFehlt");
+    const detail = await bank.transactionDetail(je("Beitrag 10/2026")!.id);
+    expect(detail?.direct?.kind).toBe("sozialversicherung");
+    const { lohnverbindlichkeitSaldo } = await import("../lohn/index.ts");
+    expect(lohnverbindlichkeitSaldo).toHaveBeenLastCalledWith(expect.anything(), konto, kontenrahmen);
   });
 });
