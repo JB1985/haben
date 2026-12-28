@@ -4,12 +4,12 @@ import { withActor } from "../../db/actor.ts";
 import { schema, type Tx } from "../../db/index.ts";
 
 /** Im gehaltenen Kontolock, nachdem Import und wieder beobachtete Umsätze gespeichert wurden. */
-export async function recordDuplicateCandidates(tx: Tx, accountId: string, days: string[], newIds: ReadonlySet<string>, stableIds: ReadonlySet<string>) {
+export async function recordDuplicateCandidates(tx: Tx, accountId: string, days: string[], newIds: ReadonlySet<string>) {
   if (days.length === 0 || newIds.size === 0) return;
-  await insertCandidates(tx, await scanAccount(tx, accountId, { days, newIds, stableIds }));
+  await insertCandidates(tx, await scanAccount(tx, accountId, { days, newIds }));
 }
 
-type Scan = { days: string[]; newIds: ReadonlySet<string>; stableIds: ReadonlySet<string> };
+type Scan = { days: string[]; newIds: ReadonlySet<string> };
 
 async function scanAccount(tx: Tx, accountId: string, scope?: Scan) {
   const t = schema.bankTransactions;
@@ -36,7 +36,7 @@ async function scanAccount(tx: Tx, accountId: string, scope?: Scan) {
   const byId = new Map(rows.map(({ id, importId }) => [id, new Set([importId])]));
   for (const { id, importId } of observations) byId.get(id)?.add(importId);
   // Auch ältere Umsätze behalten ihre stabile Referenz, wenn der Abruf sie nicht noch einmal liefert.
-  const stableIds = new Set([...(await addHistoricBindings(tx, where, byId)), ...(scope?.stableIds ?? [])]);
+  const stableIds = await addHistoricBindings(tx, where, byId);
   // Neue Zeilen stehen nach allen schon vorhandenen, auch bei gleicher Uhrzeit mehrerer Importe.
   if (scope) rows.sort((a, b) => Number(scope.newIds.has(a.id)) - Number(scope.newIds.has(b.id)));
   return findDuplicateCandidates(
