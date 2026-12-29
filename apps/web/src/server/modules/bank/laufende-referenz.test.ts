@@ -1,7 +1,8 @@
-import { type EbTransaction, enableBankingStatement, entryReferenceOf } from "@haben/import";
+import { type EbTransaction, enableBankingStatement, entryReferenceOf, withDedupHashes } from "@haben/import";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setupTestDb, testDatabaseUrl } from "../../test-db.ts";
+import { testfirma } from "../auswertungen/test-automatik.ts";
 import type { BankError } from "./bank-error.ts";
 import { abrufNachVertrag } from "./vertrag-abruf.ts";
 
@@ -28,6 +29,9 @@ function iban(konto: number): string {
   const rest = [...`${bban}131400`].reduce((r, d) => (r * 10 + Number(d)) % 97, 0);
   return `DE${String(98 - rest).padStart(2, "0")}${bban}`;
 }
+/** Anderer Empfänger, gleicher Betrag wie `lastschrift` */
+const andere = (nummer: number) => zahlung(nummer, "89.00", "Hosting AG", { creditor_account: { iban: iban(900) } });
+const karte = (nummer: number, name: string) => zahlung(nummer, "5.00", name, { creditor_account: undefined, remittance_information: [] });
 const lastschrift = (nummer: number) => zahlung(nummer, "89.00", "Domains GmbH");
 const eingang = (nummer: number) => zahlung(nummer, "20.00", "Kunde", { credit_debit_indicator: "CRDT", debtor: { name: "Kunde" } });
 
@@ -81,10 +85,10 @@ describe.skipIf(!testDatabaseUrl)("Bankreferenz aus Tag und laufender Nummer (Po
     (await sql<{ amount: number }[]>`select amount from bank_transactions where bank_account_id = ${konto.id} order by amount`).map((u) => u.amount);
 
   /** Stand mit offenem Konflikt, wie ihn die frühere Fassung hinterließ */
-  async function mitKonflikt() {
+  async function mitKonflikt(erste = lastschrift) {
     const konto = await neuesKonto();
-    await speichere(konto, abrufFrueher(konto, [lastschrift(0)]));
-    const zweiter = abrufFrueher(konto, [eingang(0), lastschrift(1)]);
+    await speichere(konto, abrufFrueher(konto, [erste(0)]));
+    const zweiter = abrufFrueher(konto, [eingang(0), erste(1)]);
     const fehler = await speichere(konto, zweiter).then(
       () => null,
       (e: BankError) => e,
@@ -138,11 +142,14 @@ describe.skipIf(!testDatabaseUrl)("Bankreferenz aus Tag und laufender Nummer (Po
   });
 
   /** Umsatz aus einer Datei, die nach der Bindung importiert wurde, mit anders geschriebenem Verwendungszweck */
-  async function ausDatei(konto: Konto, amount: number) {
+  async function ausDatei(konto: Konto, amount: number, over: { name?: string; purpose?: string; iban?: string; hash?: string } = {}) {
+    const { name = "Domains GmbH", purpose = "Anders geschrieben" } = over;
     const [datei] = await sql<{ id: string }[]>`insert into bank_imports (bank_account_id, filename, format, sha256, added, skipped)
       values (${konto.id}, 'auszug.csv', 'dkb-csv', ${`datei-${++nr}`}, 1, 0) returning id`;
-    await sql`insert into bank_transactions (bank_account_id, import_id, booking_date, amount, currency, counterparty_name, purpose, dedup_hash)
-      values (${konto.id}, ${datei!.id}, ${TAG}, ${amount}, 'EUR', 'Domains GmbH', 'Anders geschrieben', ${`datei-${nr}`})`;
+    const [umsatz] = await sql<{ id: string }[]>`insert into bank_transactions
+      (bank_account_id, import_id, booking_date, amount, currency, counterparty_name, purpose, counterparty_iban, dedup_hash)
+      values (${konto.id}, ${datei!.id}, ${TAG}, ${amount}, 'EUR', ${name}, ${purpose}, ${over.iban ?? null}, ${over.hash ?? `datei-${nr}`}) returning id`;
+    return umsatz!.id;
   }
 
   it("legt einen Umsatz nicht noch einmal an, den eine Datei am selben Tag mit demselben Betrag schon hat", async () => {
@@ -163,6 +170,205 @@ describe.skipIf(!testDatabaseUrl)("Bankreferenz aus Tag und laufender Nummer (Po
     expect((await speichere(konto, abrufFrueher(konto, [lastschrift(0)]))).added).toBe(0);
     expect((await speichere(konto, abruf(konto, [eingang(0), lastschrift(1)]).input)).added).toBe(1);
     expect(await betraege(konto)).toEqual([-8900, 2000]);
+  });
+
+  const namen = async (konto: Konto) =>
+    (
+      await sql<{ u: string }[]>`select t.counterparty_name || ' ' || i.format as u from bank_transactions t
+        join bank_imports i on i.id = t.import_id where t.bank_account_id = ${konto.id} order by 1`
+    ).map(({ u }) => u);
+
+  it.each([
+    ["am Inhalt", abruf],
+    ["noch unter einer laufenden Nummer", (konto: Konto, t: EbTransaction[]) => ({ input: abrufFrueher(konto, t) })],
+  ])("nimmt einer verbundenen Zahlung (%s) den Dateiumsatz nicht für eine andere über denselben Betrag weg", async (_, ersterAbruf) => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900);
+    await speichere(konto, ersterAbruf(konto, [lastschrift(0)]).input);
+    expect((await speichere(konto, abruf(konto, [andere(0), lastschrift(1)]).input)).added).toBe(1);
+    expect((await speichere(konto, abruf(konto, [andere(0), lastschrift(1)]).input)).added).toBe(0);
+    expect(await namen(konto)).toEqual(["Domains GmbH dkb-csv", "Hosting AG enablebanking"]);
+  });
+
+  it.each([
+    ["an der IBAN", { name: "Anders", iban: "DE89370400440532013000" }],
+    ["am Namen", { name: "DOMAINS GmbH" }],
+  ])("verbindet schon beim ersten Abruf die richtige von zwei Zahlungen über denselben Betrag (%s)", async (_, datei) => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900, datei);
+    await speichere(konto, abruf(konto, [andere(0), lastschrift(1)]).input);
+    expect(await namen(konto)).toEqual([`${datei.name} dkb-csv`, "Hosting AG enablebanking"]);
+  });
+
+  it("legt von zwei gleichen Zahlungen die eine, die nicht in der Datei steht, nur einmal an", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900);
+    const zwei = [lastschrift(0), lastschrift(1)];
+    expect((await speichere(konto, abruf(konto, zwei).input)).added).toBe(1);
+    expect((await speichere(konto, abruf(konto, zwei).input)).added).toBe(0);
+    // Eine dritte kommt dazu, danach steht auch eine zweite Datei da
+    const drei = [...zwei, lastschrift(2)];
+    expect((await speichere(konto, abruf(konto, drei).input)).added).toBe(1);
+    await ausDatei(konto, -8900);
+    expect((await speichere(konto, abruf(konto, drei).input)).added).toBe(0);
+    expect((await speichere(konto, abruf(konto, [...drei, lastschrift(3)]).input)).added).toBe(0);
+    expect((await speichere(konto, abruf(konto, [...drei, lastschrift(3)]).input)).added).toBe(0);
+  });
+
+  it("legt nach der Umstellung nichts neu an, wenn von zwei gleichen Zahlungen eine unter ihrer Nummer mit der Datei verbunden war", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900);
+    const zwei = [lastschrift(0), lastschrift(1)];
+    await speichere(konto, abrufFrueher(konto, zwei));
+    for (const _ of [1, 2]) expect((await speichere(konto, abruf(konto, zwei).input)).added).toBe(0);
+    expect((await speichere(konto, abruf(konto, [...zwei, lastschrift(2)]).input)).added).toBe(1);
+    expect((await speichere(konto, abruf(konto, [...zwei, lastschrift(2)]).input)).added).toBe(0);
+  });
+
+  it("findet einen gespeicherten Umsatz auch, wenn gleiche Zahlungen davor inzwischen mit Dateien verbunden sind", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    const zweck = (nummer: number) => ({ ...karte(nummer, "Kiosk"), remittance_information: ["Karte"] });
+    await ausDatei(konto, -500, { name: "Kiosk" });
+    await speichere(konto, abrufFrueher(konto, [karte(0, "Kiosk"), karte(1, "Bäcker")]));
+    await ausDatei(konto, -500, { name: "Kiosk" });
+    await speichere(konto, abruf(konto, [zweck(0), karte(1, "Kiosk"), karte(2, "Bäcker")]).input);
+    expect((await speichere(konto, abruf(konto, [zweck(0), karte(1, "Kiosk"), karte(2, "Bäcker")]).input)).added).toBe(0);
+    expect(await namen(konto)).toEqual(["Bäcker enablebanking", "Kiosk dkb-csv", "Kiosk dkb-csv"]);
+  });
+
+  it("verbindet nie mit einem Dateiumsatz, der eine andere IBAN nennt", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await speichere(konto, abruf(konto, [lastschrift(0)]).input);
+    await ausDatei(konto, -8900, { iban: "DE89370400440532013000" });
+    expect((await speichere(konto, abruf(konto, [andere(0), lastschrift(1)]).input)).added).toBe(1);
+  });
+
+  it("wertet die Verbindung am Inhalt beim Dublettenverdacht nicht als Referenz der Bank", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    const umsatz = await ausDatei(konto, -500, { name: "Bäcker", purpose: "Karte 1" });
+    await speichere(konto, abruf(konto, [karte(0, "Bäcker")]).input);
+    const fest = { ...karte(0, "Bäcker"), entry_reference: "ABC-2", remittance_information: ["Karte 1"] };
+    await speichere(konto, abruf(konto, [fest]).input);
+    expect(await sql`select id from bank_duplicate_reviews where original_transaction_id = ${umsatz}`).toHaveLength(1);
+  });
+
+  it("verliert bei einem Dateiumsatz unter alter laufender Nummer keine neue Zahlung, wenn die Bank den Namen ändert", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900, { iban: "DE89370400440532013000" });
+    await speichere(konto, abrufFrueher(konto, [lastschrift(0)]));
+    const umbenannt = { ...lastschrift(1), creditor: { name: "Domains Holding" } };
+    for (const _ of [1, 2]) await speichere(konto, abruf(konto, [andere(0), umbenannt]).input);
+    expect(await namen(konto)).toEqual(["Domains GmbH dkb-csv", "Hosting AG enablebanking"]);
+  });
+
+  it("gleicht auch tausend Zahlungen über denselben Betrag zügig ab", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    const [datei] = await sql<{ id: string }[]>`insert into bank_imports (bank_account_id, filename, format, sha256, added, skipped)
+      values (${konto.id}, 'viele.csv', 'dkb-csv', 'viele', 500, 0) returning id`;
+    await sql`insert into bank_transactions (bank_account_id, import_id, booking_date, amount, currency, counterparty_name, purpose, dedup_hash)
+      select ${konto.id}, ${datei!.id}, ${TAG}, -8900, 'EUR', 'Domains GmbH', 'Zeile ' || n, 'viele-' || n from generate_series(1, 500) n`;
+    const viele = Array.from({ length: 1000 }, (_, n) => zahlung(n, "89.00", `Kunde ${n}`, { remittance_information: ["Rechnung"] }));
+    expect((await speichere(konto, abruf(konto, viele).input)).added).toBe(500);
+    const start = performance.now();
+    expect((await speichere(konto, abruf(konto, viele).input)).added).toBe(0);
+    // Jede Zeile mit jedem Umsatz verglichen dauerte hier rund 20 Sekunden
+    expect(performance.now() - start).toBeLessThan(5000);
+  }, 60_000);
+
+  it("hält fest, mit welchem Dateiumsatz eine Zahlung verbunden ist, und meldet es nur einmal", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    const umsatz = await ausDatei(konto, -8900);
+    expect((await speichere(konto, abruf(konto, [lastschrift(0)]).input)).warnings).toHaveLength(1);
+    expect((await speichere(konto, abruf(konto, [eingang(0), lastschrift(1)]).input)).warnings).toEqual([]);
+    const [belegt] = await sql`select (select count(*)::int from import_movements where transaction_id = ${umsatz}) bewegungen,
+      (select count(*)::int from bank_import_transactions where transaction_id = ${umsatz}) abrufe`;
+    expect(belegt).toEqual({ bewegungen: 1, abrufe: 2 });
+  });
+
+  it("verbindet zwei gleiche Zahlungen mit zwei Dateiumsätzen, eine dritte kommt dazu", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900);
+    await ausDatei(konto, -8900);
+    expect((await speichere(konto, abruf(konto, [lastschrift(0), lastschrift(1)]).input)).added).toBe(0);
+    const drei = [lastschrift(0), lastschrift(1), lastschrift(2)];
+    expect((await speichere(konto, abruf(konto, drei).input)).added).toBe(1);
+    expect((await speichere(konto, abruf(konto, drei).input)).added).toBe(0);
+  });
+
+  it("legt einen unter laufender Nummer verbundenen Dateiumsatz nicht neu an, wenn die Bank den Zweck ändert", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900);
+    await speichere(konto, abrufFrueher(konto, [lastschrift(0)]));
+    const geaendert = { ...lastschrift(0), remittance_information: ["Neuer Zweck"] };
+    expect((await speichere(konto, abruf(konto, [geaendert]).input)).added).toBe(0);
+  });
+
+  it.each([true, false])("unterscheidet Zahlungen ohne IBAN und Verwendungszweck am Namen (aus Datei: %s)", async (datei) => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    if (datei) await ausDatei(konto, -500, { name: "Bäcker" });
+    await speichere(konto, abruf(konto, [karte(0, "Bäcker")]).input);
+    await speichere(konto, abruf(konto, [karte(0, "Kiosk"), karte(1, "Bäcker")]).input);
+    expect((await speichere(konto, abruf(konto, [karte(0, "Kiosk"), karte(1, "Bäcker")]).input)).added).toBe(0);
+    expect(await namen(konto)).toEqual([`Bäcker ${datei ? "dkb-csv" : "enablebanking"}`, "Kiosk enablebanking"]);
+  });
+
+  it.each([true, false])("legt nichts neu an, wenn die Bank nur den Namen ändert (aus Datei: %s)", async (datei) => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    if (datei) await ausDatei(konto, -500, { name: "Bäcker" });
+    await speichere(konto, abruf(konto, [karte(0, "Bäcker")]).input);
+    expect((await speichere(konto, abruf(konto, [karte(0, "Baeckerei Nord")]).input)).added).toBe(0);
+  });
+
+  it("lässt einem fest gebundenen Umsatz seinen Dateiumsatz; die laufende Zahlung über denselben Betrag kommt dazu", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900);
+    const fest = zahlung(0, "89.00", "Fest", { entry_reference: "ABC-1" });
+    expect((await speichere(konto, abruf(konto, [fest, lastschrift(0)]).input)).added).toBe(1);
+  });
+
+  it("verbraucht einen am Inhalt erkannten Dateiumsatz nicht noch für eine zweite Zahlung", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    const [gleich] = withDedupHashes(abruf(konto, [lastschrift(0)]).input.statement.transactions);
+    await ausDatei(konto, -8900, { hash: gleich!.dedupHash });
+    expect((await speichere(konto, abruf(konto, [andere(0), lastschrift(1)]).input)).added).toBe(1);
+  });
+
+  it("gleicht mehrfach vergebene Referenzen ohne laufende Nummer weiter nicht über Tag und Betrag ab", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900);
+    const doppelt = (name: string) => zahlung(0, "89.00", name, { entry_reference: "DUP" });
+    expect((await speichere(konto, abruf(konto, [doppelt("A"), doppelt("B")]).input)).added).toBe(2);
+  });
+
+  it("lässt die automatische Umbuchung zu, wenn nur ein Konflikt aus einer laufenden Nummer offen ist", async () => {
+    await testfirma(sql, "SKR03", "soll");
+    const { automatischZuordnen } = await import("./auto-zuordnung.ts");
+    // Eigener Betrag: Umsätze der anderen Tests kämen sonst auch als Gegenseite in Frage, und mehrdeutige Paare bucht Haben nicht
+    const { konto } = await mitKonflikt((nummer) => zahlung(nummer, "123.00", "Eigen"));
+    const [eigen] = await sql<{ iban: string }[]>`update bank_accounts set auto_transfer_enabled = true, purpose = 'geschaeft'
+      where id = ${konto.id} returning iban`;
+    // Gegenseite von `zahlung`
+    const [ziel] = await sql<{ id: string }[]>`insert into bank_accounts (name, iban, purpose, auto_transfer_enabled)
+      values ('Steuerkonto', 'DE89370400440532013000', 'steuer', true) returning id`;
+    await ausDatei({ id: ziel!.id, hash: "" }, 12300, { name: "Eigen", purpose: "Umbuchung", iban: eigen!.iban });
+    expect(await automatischZuordnen()).toEqual({ gebucht: 2, fehler: [] });
   });
 
   it("meldet für eine laufende Nummer keine mehrfach vergebene Referenz", async () => {

@@ -31,7 +31,10 @@ export const OHNE_ENTRY_REFERENCE = "ohne entry_reference";
 
 /**
  * Bankreferenz aus Tag und laufender Nummer, etwa „2026-10-05-0“. Kommt am selben Tag eine Zahlung dazu,
- * rücken die Nummern weiter; entgegen der API-Referenz ist sie keine feste Kennung. Auch als Muster für Postgres verwendet.
+ * rücken die Nummern weiter; entgegen der API-Referenz ist sie keine feste Kennung. Enable Banking bildet Referenzen teils
+ * selbst und nennt dazu, dass sie sich mit der Reihenfolge der Umsätze eines Tages ändern können
+ * (https://enablebanking.com/docs/faq/, „Are there unique identifiers for transactions?“); dass dieses Format dazugehört,
+ * ist aus einem Konflikt geschlossen (#4402). Auch als Muster für Postgres verwendet.
  */
 export const LAUFENDE_REFERENZ = /^20\d{2}-[01]\d-[0-3]\d-\d{1,4}$/;
 

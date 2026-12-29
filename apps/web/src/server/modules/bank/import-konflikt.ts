@@ -1,14 +1,6 @@
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import {
-  type ImportMovement,
-  knownMovement,
-  LAUFENDE_REFERENZ,
-  type ParsedStatement,
-  type ParsedTransaction,
-  type StatementFormat,
-  withDedupHashes,
-} from "@haben/import";
+import { type ImportMovement, knownMovement, type ParsedStatement, type ParsedTransaction, type StatementFormat, withDedupHashes } from "@haben/import";
 import { withActor } from "../../db/actor.ts";
 import { bankAccountIncludedSql, bankOpenAmountSql } from "../../db/bank-open.ts";
 import { inBloecken, ZEILEN_JE_BLOCK } from "../../db/in-bloecken.ts";
@@ -16,6 +8,7 @@ import { db, schema, type Tx } from "../../db/index.ts";
 import { sha256Of } from "../../storage.ts";
 import { BankError } from "./bank-error.ts";
 import { eventKey, freeHash, MovementConflictError, type StoreBatchInput } from "./import-batch.ts";
+import { unterLaufenderNummer } from "./laufende-referenz.ts";
 import { insertStatement } from "./statement-import.ts";
 
 /*
@@ -107,13 +100,7 @@ export async function openConflicts() {
     .innerJoin(schema.importSources, eq(schema.importSources.id, schema.importMovements.sourceId))
     .innerJoin(schema.bankTransactions, eq(schema.bankTransactions.id, schema.importMovements.transactionId))
     .leftJoin(schema.importResolutions, eq(schema.importResolutions.conflictId, schema.importConflicts.id))
-    .where(
-      and(
-        isNull(schema.importResolutions.id),
-        bankAccountIncludedSql("bank_transactions.bank_account_id"),
-        sql`not (${schema.importSources.provider} = 'enablebanking' and ${schema.importMovements.sourceEventId} ~ ${LAUFENDE_REFERENZ.source})`,
-      ),
-    )
+    .where(and(isNull(schema.importResolutions.id), bankAccountIncludedSql("bank_transactions.bank_account_id"), not(unterLaufenderNummer())))
     .orderBy(asc(schema.importConflicts.createdAt), asc(schema.importConflicts.id));
   return rows.map((r) => ({
     id: r.conflict.id,

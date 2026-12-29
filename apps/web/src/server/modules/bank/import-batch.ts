@@ -347,23 +347,26 @@ export async function storeBatch(tx: Tx, input: StoreBatchInput, accountId: stri
         events: ambiguity.events,
         accepted: new Set(validation.accepted.filter((m) => ambiguity.events.has(m.sourceEventId)).map((m) => m.sourceEventId)),
         stableIds: observedIds,
-        laufend: new Set([...ambiguity.labels].filter(([, ref]) => LAUFENDE_REFERENZ.test(ref ?? "")).map(([event]) => event)),
+        laufend: {
+          sourceId: source.id,
+          movements: new Map(
+            validation.accepted.filter((m) => LAUFENDE_REFERENZ.test(ambiguity.labels.get(m.sourceEventId) ?? "")).map((m) => [m.sourceEventId, m]),
+          ),
+        },
       }
     : undefined;
-  const { insert, linked, fileDays, observedHashes, paypalMatches, paypalObserved } = await planRows(
-    tx,
-    account.id,
-    source,
-    rows,
-    fresh,
-    input.eventOf,
-    statement.periodFrom,
-    fallback,
-  );
+  const {
+    insert,
+    linked,
+    fileDays,
+    observedHashes,
+    observedIds: weitere,
+    paypalMatches,
+  } = await planRows(tx, account.id, source, rows, fresh, input.eventOf, statement.periodFrom, fallback);
   const linkedIds = linked.flatMap((row) => (row.transactionId ? [row.transactionId] : []));
   const scanDays = fromEnableBanking ? [...new Set(insert.map((row) => row.bookingDate))] : [];
   const observed = await lockImportObservations(tx, account.id, scanDays, {
-    ids: fromEnableBanking || source.provider === "paypal" ? [...observedIds, ...linkedIds, ...paypalObserved] : [],
+    ids: fromEnableBanking || source.provider === "paypal" ? [...observedIds, ...linkedIds, ...weitere] : [],
     hashes: fromEnableBanking ? observedHashes : [],
     alsoLock: [...linkedIds, ...[...paypalMatches.values()].flat()],
   });
