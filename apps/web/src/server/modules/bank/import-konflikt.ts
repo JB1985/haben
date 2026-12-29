@@ -1,6 +1,14 @@
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { type ImportMovement, knownMovement, type ParsedStatement, type ParsedTransaction, type StatementFormat, withDedupHashes } from "@haben/import";
+import {
+  type ImportMovement,
+  knownMovement,
+  LAUFENDE_REFERENZ,
+  type ParsedStatement,
+  type ParsedTransaction,
+  type StatementFormat,
+  withDedupHashes,
+} from "@haben/import";
 import { withActor } from "../../db/actor.ts";
 import { bankAccountIncludedSql, bankOpenAmountSql } from "../../db/bank-open.ts";
 import { inBloecken, ZEILEN_JE_BLOCK } from "../../db/in-bloecken.ts";
@@ -73,7 +81,10 @@ export async function recordRefusedBatch(tx: Tx, accountId: string, input: Store
   );
 }
 
-/** Offene Konflikte aller einbezogenen Konten, ältester zuerst, mit dem bisherigen Umsatz und dem gelieferten */
+/**
+ * Offene Konflikte aller einbezogenen Konten, ältester zuerst, mit dem bisherigen Umsatz und dem gelieferten. Ohne die zu einer
+ * laufenden Bankreferenz: Der Abruf erkennt solche Umsätze am Inhalt und holt den gelieferten von selbst.
+ */
 export async function openConflicts() {
   const rows = await db
     .select({
@@ -96,7 +107,13 @@ export async function openConflicts() {
     .innerJoin(schema.importSources, eq(schema.importSources.id, schema.importMovements.sourceId))
     .innerJoin(schema.bankTransactions, eq(schema.bankTransactions.id, schema.importMovements.transactionId))
     .leftJoin(schema.importResolutions, eq(schema.importResolutions.conflictId, schema.importConflicts.id))
-    .where(and(isNull(schema.importResolutions.id), bankAccountIncludedSql("bank_transactions.bank_account_id")))
+    .where(
+      and(
+        isNull(schema.importResolutions.id),
+        bankAccountIncludedSql("bank_transactions.bank_account_id"),
+        sql`not (${schema.importSources.provider} = 'enablebanking' and ${schema.importMovements.sourceEventId} ~ ${LAUFENDE_REFERENZ.source})`,
+      ),
+    )
     .orderBy(asc(schema.importConflicts.createdAt), asc(schema.importConflicts.id));
   return rows.map((r) => ({
     id: r.conflict.id,

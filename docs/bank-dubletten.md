@@ -13,7 +13,7 @@ Hier steht, was Haben mit den Umsätzen aus Datei und Abruf macht.
 
 Gleiche Umsätze (Buchungsdatum, Betrag, IBAN der Gegenseite und Verwendungszweck) überspringt Haben. Du kannst also überlappende Zeiträume oder dieselbe Datei noch einmal importieren. Zwei echte, gleiche Buchungen in einer Datei bleiben beide.
 
-Beim Abruf erkennt Haben Umsätze zuerst an der Kennung der Bank, bei FinTS nur an diesen vier Angaben.
+Beim Abruf erkennt Haben Umsätze zuerst an der Kennung der Bank, bei FinTS nur an diesen vier Angaben. Ebenso, wenn die Kennung nur aus Tag und laufender Nummer besteht (etwa `2026-10-05-0`): Sie verschiebt sich, sobald am selben Tag eine Zahlung dazukommt.
 
 > [!WARNING]
 > Die Gegen-IBAN gehört zum Vergleich. Hast du einen Zeitraum über eine [Spaltenzuordnung](bank-spaltenzuordnung.md) ohne IBAN-Spalte importiert, importiere ihn nicht noch einmal im Format der Bank (etwa Consorsbank, Deutsche Bank, Volks- und Raiffeisenbank), sonst kommen Umsätze mit Gegen-IBAN doppelt. Ebenso CAMT.053 von Vivid Business, die du bis Version 0.11.0 importiert hast: Damals blieb die Gegenpartei leer.

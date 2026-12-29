@@ -9,6 +9,7 @@ import {
   type ImportMovement,
   type KnownMovement,
   knownMovement,
+  LAUFENDE_REFERENZ,
   movementKey,
   parseDate,
   type ParsedStatement,
@@ -57,7 +58,7 @@ export interface StoreBatchInput {
    * Kennung undefined, dann erkennt Haben ihn wie bisher am Inhalt
    */
   eventOf: (t: ParsedTransaction) => string | undefined;
-  /** Prüfkennungen mehrdeutiger Enable-Banking-Zeilen; nie als Quellenidentität speichern. */
+  /** Prüfkennungen von Enable-Banking-Zeilen mit mehrdeutiger oder laufender Referenz; nie als Quellenidentität speichern. */
   fallbackEvents?: ReadonlySet<string>;
   source: { filename: string; sha256: string };
   /** Bis hierhin ist die Quelle auch durch Abrufe ohne Lieferung vollständig abgerufen (#4137): Tage bis dahin sind keine Lücke */
@@ -346,6 +347,7 @@ export async function storeBatch(tx: Tx, input: StoreBatchInput, accountId: stri
         events: ambiguity.events,
         accepted: new Set(validation.accepted.filter((m) => ambiguity.events.has(m.sourceEventId)).map((m) => m.sourceEventId)),
         stableIds: observedIds,
+        laufend: new Set([...ambiguity.labels].filter(([, ref]) => LAUFENDE_REFERENZ.test(ref ?? "")).map(([event]) => event)),
       }
     : undefined;
   const { insert, linked, fileDays, observedHashes, paypalMatches, paypalObserved } = await planRows(

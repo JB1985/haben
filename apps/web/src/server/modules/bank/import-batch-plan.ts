@@ -74,6 +74,35 @@ function dateiAbgleichbar(provider: string, windowFrom: string | undefined): (m:
   return (m) => bankAbruf || (windowFrom !== undefined && m.bookingDate < windowFrom);
 }
 
+const mitDateiVerbunden = (tag: string) => `Buchungstag ${tag}, mit dem Umsatz gleichen Tags und Betrags aus Datei oder FinTS verbunden, nicht neu angelegt.`;
+
+/** Zeilen mit laufender Referenz auch an Tag und Betrag gegen Dateien abgleichen, wie Zeilen mit fester Kennung */
+async function laufendeMitDatei(
+  tx: Tx,
+  accountId: string,
+  source: { createdAt: Date; cutoverDate: string | null },
+  planned: { rows: Row[]; observed: Row[] },
+  laufend: (row: Row) => boolean,
+  vergeben: string[],
+) {
+  const dateien = await otherImports(
+    tx,
+    accountId,
+    planned.rows.filter(laufend).map((row) => row.bookingDate),
+    vergeben,
+    source.cutoverDate ? source.createdAt : undefined,
+    planned.observed.map((row) => row.dedupHash),
+  );
+  const insert: Row[] = [];
+  const fileDays: string[] = [];
+  for (const row of planned.rows) {
+    const ausDatei = laufend(row) ? dateien.get(`${row.bookingDate}|${row.amount}`)?.shift() : undefined;
+    if (ausDatei) fileDays.push(`${row.entryReference}: ${mitDateiVerbunden(row.bookingDate)}`);
+    else insert.push(row);
+  }
+  return { insert, fileDays };
+}
+
 /** Welche Umsätze neu angelegt werden und welche Bewegung zu welchem Umsatz gehört (neu oder per Alias) */
 export async function planRows(
   tx: Tx,
@@ -83,7 +112,7 @@ export async function planRows(
   fresh: Map<string, ImportMovement>,
   eventOf: (t: ParsedTransaction) => string | undefined,
   windowFrom: string | undefined,
-  fallback?: { events: ReadonlySet<string>; accepted: ReadonlySet<string>; stableIds: string[] },
+  fallback?: { events: ReadonlySet<string>; accepted: ReadonlySet<string>; stableIds: string[]; laufend?: ReadonlySet<string> },
 ) {
   const known = await knownHashes(
     tx,
@@ -166,9 +195,7 @@ export async function planRows(
     if (alias) linked.push({ movement, transactionId: alias });
     else if (fromFile) {
       linked.push({ movement, transactionId: fromFile });
-      fileDays.push(
-        `${event}: Buchungstag ${movement.bookingDate}, mit dem Umsatz gleichen Tags und Betrags aus Datei oder FinTS verbunden, nicht neu angelegt.`,
-      );
+      fileDays.push(`${event}: ${mitDateiVerbunden(movement.bookingDate)}`);
     } else {
       const hash = known.has(row.dedupHash) || taken.has(row.dedupHash) ? await freeHash(tx, accountId, row, taken) : row.dedupHash;
       taken.add(hash);
@@ -181,8 +208,10 @@ export async function planRows(
   if (fallback) {
     const stableIds = [...fallback.stableIds, ...linked.flatMap((row) => (row.transactionId ? [row.transactionId] : []))];
     const planned = await planFallbackRows(tx, accountId, fallbackRows, stableIds, taken);
-    insert.push(...planned.rows);
     observedHashes.push(...planned.observed);
+    const laufend = await laufendeMitDatei(tx, accountId, source, planned, (row) => fallback.laufend?.has(eventOf(row) ?? "") ?? false, stableIds);
+    insert.push(...laufend.insert);
+    fileDays.push(...laufend.fileDays);
   }
 
   return { insert, linked, fileDays, observedHashes, paypalMatches, paypalObserved };
