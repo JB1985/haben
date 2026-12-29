@@ -52,7 +52,7 @@ function freieVorkommen(row: Row, anzahl: number, taken: ReadonlySet<string>): s
 }
 
 /** Bereits per Referenz erkannte Zahlungen verbrauchen kein Vorkommen für eine zweite, gleichartige Zahlung. */
-async function planFallbackRows(tx: Tx, accountId: string, rows: Row[], stableIds: string[], taken: Set<string>, luecken: (row: Row) => number) {
+async function planFallbackRows(tx: Tx, accountId: string, rows: Row[], stableIds: string[], taken: Set<string>, gespeichert: ReadonlyMap<string, string[]>) {
   if (rows.length === 0) return { rows: [], observed: [] };
   const stable = await inBloecken([...new Set(stableIds)], (block) =>
     tx
@@ -61,10 +61,11 @@ async function planFallbackRows(tx: Tx, accountId: string, rows: Row[], stableId
       .where(and(eq(schema.bankTransactions.bankAccountId, accountId), inArray(schema.bankTransactions.id, block))),
   );
   for (const { hash } of stable) taken.add(hash);
-  const gruppen = [...gruppiert(rows, (row) => transactionHash(row, 0)).values()].map((gruppe) => ({
-    gruppe,
-    hashes: freieVorkommen(gruppe[0]!, gruppe.length + luecken(gruppe[0]!), taken),
-  }));
+  const gruppen = [...gruppiert(rows, (row) => transactionHash(row, 0))].map(([inhalt, gruppe]) => {
+    const vorhanden = (gespeichert.get(inhalt) ?? []).filter((hash) => !taken.has(hash));
+    // So viele freie Vorkommen, dass auch neben den gespeicherten für jede Zeile eines bleibt
+    return { gruppe, hashes: [...new Set([...vorhanden, ...freieVorkommen(gruppe[0]!, gruppe.length + vorhanden.length, taken)])] };
+  });
   const stored = await inBloecken(
     gruppen.flatMap(({ hashes }) => hashes),
     (block) =>
@@ -121,7 +122,7 @@ async function planFallback(
   plan: Plan,
 ) {
   const bewegung = (row: Row) => laufend?.movements.get(eventOf(row) ?? "");
-  const { erkannt, gebunden, luecken } = await schonMitDatei(tx, laufend?.sourceId, rows.filter(bewegung));
+  const { erkannt, gebunden, gespeichert } = await schonMitDatei(tx, accountId, laufend?.sourceId, rows, bewegung);
   const vergeben = [...stableIds, ...plan.linked.flatMap(({ transactionId }) => transactionId ?? []), ...erkannt.values()];
   const planned = await planFallbackRows(
     tx,
@@ -129,7 +130,7 @@ async function planFallback(
     rows.filter((row) => !erkannt.has(row)),
     vergeben,
     taken,
-    luecken,
+    gespeichert,
   );
   const laufende = planned.rows.filter(bewegung);
   const dateien = await otherImports(

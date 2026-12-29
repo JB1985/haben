@@ -1,4 +1,4 @@
-import { type ImportMovement, LAUFENDE_REFERENZ, type ParsedTransaction, transactionHash } from "@haben/import";
+import { type ImportMovement, knownMovement, LAUFENDE_REFERENZ, type ParsedTransaction, transactionHash } from "@haben/import";
 import { and, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm";
 import { inBloecken } from "../../db/in-bloecken.ts";
 import { schema, type Tx } from "../../db/index.ts";
@@ -68,7 +68,7 @@ async function verbundeneDateien(tx: Tx, sourceId: string | undefined, days: str
   if (!sourceId || days.length === 0) return [];
   const m = schema.importMovements;
   return tx
-    .select({ event: m.sourceEventId, day: m.bookingDate, amount: m.amount, transactionId: m.transactionId })
+    .select({ event: m.sourceEventId, details: m.details, day: m.bookingDate, amount: m.amount, transactionId: m.transactionId })
     .from(m)
     .innerJoin(schema.bankTransactions, eq(schema.bankTransactions.id, m.transactionId))
     .innerJoin(schema.bankImports, eq(schema.bankImports.id, schema.bankTransactions.importId))
@@ -83,25 +83,82 @@ async function verbundeneDateien(tx: Tx, sourceId: string | undefined, days: str
     .orderBy(m.createdAt, m.id);
 }
 
+type Verbunden = Awaited<ReturnType<typeof verbundeneDateien>>[number];
+
+/** Darüber (Zeilen mal alte Verbindungen an einem Tag über einen Betrag) kostete der Vergleich je Abruf mehrere Sekunden */
+const HOECHSTENS_VERGLEICHE = 100_000;
+
+/**
+ * Verbindungen aus der Zeit vor `MIT_DATEI` am Prüfwert der Lieferung: Er enthält die damalige Nummer, stimmt also, wenn man sie
+ * in die heutige Zeile einsetzt und die Bank sonst nichts geändert hat.
+ */
+function amPruefwert(rows: readonly Row[], verbunden: readonly Verbunden[], bewegung: (row: Row) => ImportMovement | undefined): Map<Row, Verbunden> {
+  const key = ({ day, amount }: Verbunden) => `${day}|${amount}`;
+  const alte = gruppiert(verbunden, (eintrag) => (eintrag.event.startsWith(MIT_DATEI) ? undefined : key(eintrag)));
+  const paare = new Map<Row, Verbunden>();
+  for (const [tagUndBetrag, gruppe] of gruppiert(rows, (row) => `${row.bookingDate}|${row.amount}`)) {
+    const frei = new Set(alte.get(tagUndBetrag));
+    if (gruppe.length * frei.size > HOECHSTENS_VERGLEICHE) continue;
+    for (const row of gruppe) {
+      const movement = bewegung(row)!;
+      const passt = [...frei].find(({ event, details }) => {
+        const damals = { ...movement, sourceEventId: event, references: { ...movement.references, providerReference: event } };
+        return knownMovement(damals).details === details;
+      });
+      if (!passt) continue;
+      frei.delete(passt);
+      paare.set(row, passt);
+    }
+  }
+  return paare;
+}
+
+/** Dubletten-Hashes der gespeicherten Umsätze je Inhalt; die Vorkommen können Lücken haben, wo ein Dateiumsatz verbunden ist */
+async function gespeicherteVorkommen(tx: Tx, accountId: string, days: string[]): Promise<Map<string, string[]>> {
+  if (days.length === 0) return new Map();
+  const t = schema.bankTransactions;
+  const umsaetze = await tx
+    .select({
+      hash: t.dedupHash,
+      bookingDate: t.bookingDate,
+      amount: t.amount,
+      counterpartyIban: t.counterpartyIban,
+      purpose: t.purpose,
+    })
+    .from(t)
+    .where(and(eq(t.bankAccountId, accountId), inArray(t.bookingDate, days)));
+  const jeInhalt = gruppiert(umsaetze, (umsatz) => transactionHash({ ...umsatz, counterpartyIban: umsatz.counterpartyIban ?? undefined }, 0));
+  return new Map([...jeInhalt].map(([key, gruppe]) => [key, gruppe.map(({ hash }) => hash)]));
+}
+
 /**
  * Zeilen, die ein früherer Abruf schon mit einem Dateiumsatz verbunden hat, mit diesem Umsatz (`erkannt`). `gebunden` sind alle
- * verbundenen Dateiumsätze, auch die unter einer laufenden Nummer: Sie sagt nicht, welche Zahlung es war. `luecken` sind die
- * Vorkommen eines Inhalts, die höchstens fehlen können, weil sie ein Dateiumsatz hat.
+ * verbundenen Dateiumsätze, `gespeichert` die Vorkommen je Inhalt an den Tagen der Zeilen.
  */
-export async function schonMitDatei(tx: Tx, sourceId: string | undefined, rows: readonly Row[]) {
-  const verbunden = await verbundeneDateien(tx, sourceId, [...new Set(rows.map((row) => row.bookingDate))]);
-  const amInhalt = verbunden.filter(({ event }) => event.startsWith(MIT_DATEI));
+export async function schonMitDatei(
+  tx: Tx,
+  accountId: string,
+  sourceId: string | undefined,
+  alle: readonly Row[],
+  bewegung: (row: Row) => ImportMovement | undefined,
+) {
+  const rows = alle.filter(bewegung);
+  const days = [...new Set(rows.map((row) => row.bookingDate))];
+  const verbunden = await verbundeneDateien(tx, sourceId, days);
+  const frueher = amPruefwert(rows, verbunden, bewegung);
   const bis = (event: string, teile: number) => `${event.split(":").slice(0, teile).join(":")}:`;
-  const jeInhalt = gruppiert(amInhalt, ({ event }) => bis(event, 2));
-  const unterNummer = gruppiert(verbunden, ({ event, day, amount }) => (event.startsWith(MIT_DATEI) ? undefined : `${day}|${amount}`));
-  const paare = zuordnen(rows, amInhalt, [
-    [inhaltUndName, ({ event }) => bis(event, 3)],
-    [inhalt, ({ event }) => bis(event, 2)],
-  ]);
+  const amInhalt = zuordnen(
+    rows.filter((row) => !frueher.has(row)),
+    verbunden.filter(({ event }) => event.startsWith(MIT_DATEI)),
+    [
+      [inhaltUndName, ({ event }) => bis(event, 3)],
+      [inhalt, ({ event }) => bis(event, 2)],
+    ],
+  );
   return {
-    erkannt: new Map([...paare].map(([row, { transactionId }]) => [row, transactionId])),
+    erkannt: new Map([...frueher, ...amInhalt].map(([row, { transactionId }]) => [row, transactionId])),
     gebunden: new Set(verbunden.map(({ transactionId }) => transactionId)),
-    luecken: (row: Row) => (jeInhalt.get(inhalt(row))?.length ?? 0) + (unterNummer.get(`${row.bookingDate}|${row.amount}`)?.length ?? 0),
+    gespeichert: await gespeicherteVorkommen(tx, accountId, days),
   };
 }
 

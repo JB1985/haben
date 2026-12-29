@@ -287,6 +287,34 @@ describe.skipIf(!testDatabaseUrl)("Bankreferenz aus Tag und laufender Nummer (Po
     expect(await namen(konto)).toEqual(["Domains GmbH dkb-csv", "Hosting AG enablebanking"]);
   });
 
+  it("erkennt eine unter alter laufender Nummer verbundene Zahlung am Prüfwert ihrer Lieferung", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900, { name: "DOMAINS", purpose: "anders geschrieben" });
+    await speichere(konto, abrufFrueher(konto, [lastschrift(0)]));
+    const zweite = { ...lastschrift(0), remittance_information: ["Rechnung 2"] };
+    for (const added of [1, 0]) expect((await speichere(konto, abruf(konto, [zweite, lastschrift(1)]).input)).added).toBe(added);
+    const zwecke = await sql`select purpose from bank_transactions where bank_account_id = ${konto.id}`;
+    expect(zwecke.map(({ purpose }) => purpose).sort()).toEqual(["Rechnung 2", "anders geschrieben"]);
+  });
+
+  it("bleibt auch mit vielen alten Verbindungen unter laufender Nummer schnell", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    const [datei] = await sql<{ id: string }[]>`insert into bank_imports (bank_account_id, filename, format, sha256, added, skipped)
+      values (${konto.id}, 'alte.csv', 'dkb-csv', 'alte', 1000, 0) returning id`;
+    await sql`insert into bank_transactions (bank_account_id, import_id, booking_date, amount, currency, counterparty_name, purpose, dedup_hash)
+      select ${konto.id}, ${datei!.id}, ${TAG}, -8900, 'EUR', 'Alt', 'Zeile ' || n, 'alte-' || n from generate_series(1, 1000) n`;
+    const viele = (anzahl: number) =>
+      Array.from({ length: anzahl }, (_, n) => zahlung(n, "89.00", "Domains GmbH", { remittance_information: [`Rechnung ${n}`] }));
+    await speichere(konto, abrufFrueher(konto, viele(1000)));
+    expect((await speichere(konto, abruf(konto, viele(2000)).input)).added).toBe(1000);
+    const start = performance.now();
+    expect((await speichere(konto, abruf(konto, viele(2000)).input)).added).toBe(0);
+    // Vorkommen je Inhalt mal alte Verbindungen durchzuprobieren dauerte hier rund 10 Sekunden
+    expect(performance.now() - start).toBeLessThan(5000);
+  }, 60_000);
+
   it("gleicht auch tausend Zahlungen über denselben Betrag zügig ab", async () => {
     const konto = await neuesKonto();
     await speichere(konto, abruf(konto, []).input);
