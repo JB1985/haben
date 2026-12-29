@@ -298,6 +298,25 @@ describe.skipIf(!testDatabaseUrl)("Bankreferenz aus Tag und laufender Nummer (Po
     expect(zwecke.map(({ purpose }) => purpose).sort()).toEqual(["Rechnung 2", "anders geschrieben"]);
   });
 
+  it.each([
+    ["laufende", {}],
+    ["feste", { entry_reference: "FEST-1" }],
+  ])("legt neben einer gleichen Zahlung ohne Referenz die aus der Datei nicht noch einmal an (%s Referenz)", async (_, referenz) => {
+    const konto = await neuesKonto();
+    const ohne = { ...lastschrift(0), entry_reference: undefined };
+    await speichere(konto, abruf(konto, [ohne]).input);
+    await ausDatei(konto, -8900);
+    await speichere(konto, abruf(konto, [{ ...lastschrift(0), ...referenz }, ohne]).input);
+    expect(await namen(konto)).toEqual(["Domains GmbH dkb-csv", "Domains GmbH enablebanking"]);
+  });
+
+  it("behält neben einer Zahlung mit fester Referenz eine gleiche mit laufender Nummer", async () => {
+    const konto = await neuesKonto();
+    const fest = { ...lastschrift(0), entry_reference: "FEST-1" };
+    await speichere(konto, abruf(konto, [fest]).input);
+    expect((await speichere(konto, abruf(konto, [fest, lastschrift(0)]).input)).added).toBe(1);
+  });
+
   it("bleibt auch mit vielen alten Verbindungen unter laufender Nummer schnell", async () => {
     const konto = await neuesKonto();
     await speichere(konto, abruf(konto, []).input);

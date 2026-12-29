@@ -52,7 +52,15 @@ function freieVorkommen(row: Row, anzahl: number, taken: ReadonlySet<string>): s
 }
 
 /** Bereits per Referenz erkannte Zahlungen verbrauchen kein Vorkommen für eine zweite, gleichartige Zahlung. */
-async function planFallbackRows(tx: Tx, accountId: string, rows: Row[], stableIds: string[], taken: Set<string>, gespeichert: ReadonlyMap<string, string[]>) {
+async function planFallbackRows(
+  tx: Tx,
+  accountId: string,
+  rows: Row[],
+  stableIds: string[],
+  taken: Set<string>,
+  gespeichert: ReadonlyMap<string, string[]>,
+  mitNummer: (row: Row) => boolean,
+) {
   if (rows.length === 0) return { rows: [], observed: [] };
   const stable = await inBloecken([...new Set(stableIds)], (block) =>
     tx
@@ -75,7 +83,9 @@ async function planFallbackRows(tx: Tx, accountId: string, rows: Row[], stableId
         .where(and(eq(schema.bankTransactions.bankAccountId, accountId), inArray(schema.bankTransactions.dedupHash, block))),
   );
   const known = new Map(stored.map(({ hash, name }) => [hash, name]));
-  const verteilt = new Map(gruppen.flatMap(({ gruppe, hashes }) => [...vorkommenVerteilen(gruppe, hashes, known)]));
+  // Nur Zeilen mit laufender Nummer gleicht Haben danach noch mit Dateien ab, die übrigen brauchen den gespeicherten Umsatz
+  const ohneNummerZuerst = (gruppe: Row[]) => [...gruppe.filter((row) => !mitNummer(row)), ...gruppe.filter(mitNummer)];
+  const verteilt = new Map(gruppen.flatMap(({ gruppe, hashes }) => [...vorkommenVerteilen(ohneNummerZuerst(gruppe), hashes, known)]));
   const candidates = rows.map((row) => ({ ...row, dedupHash: verteilt.get(row)! }));
   return { rows: candidates.filter((row) => !known.has(row.dedupHash)), observed: candidates.filter((row) => known.has(row.dedupHash)) };
 }
@@ -131,6 +141,7 @@ async function planFallback(
     vergeben,
     taken,
     gespeichert,
+    (row) => bewegung(row) !== undefined,
   );
   const laufende = planned.rows.filter(bewegung);
   const dateien = await otherImports(

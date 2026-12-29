@@ -166,24 +166,22 @@ export async function schonMitDatei(
 export const dateiKennung = (row: Row, transactionId: string) => `${inhaltUndName(row)}${transactionId}`;
 
 const ibanVon = (iban: string | null | undefined) => iban?.replace(/\s+/g, "").toUpperCase() || undefined;
-const ibanUndZweck = (iban: string | null | undefined, zweck: string) => ibanVon(iban) && `${ibanVon(iban)} ${nameVon(zweck)}`;
 
 /**
- * Welche Zeile welchen Dateiumsatz gleichen Tags und Betrags bekommt (`dateien` aus `otherImports`): zuerst nach Gegen-IBAN und
- * Verwendungszweck, dann nach Gegen-IBAN, dann nach Name, sonst der Reihe nach, aber nie gegen eine andere IBAN. Die Verbindung
- * bleibt gespeichert, eine falsche ließe also dauerhaft eine Zahlung fehlen.
+ * Welche Zeile welchen Dateiumsatz gleichen Tags und Betrags bekommt (`dateien` aus `otherImports`): zuerst nach Gegen-IBAN, dann
+ * nach Name, sonst der Reihe nach, aber nie gegen eine andere IBAN. Stimmt auch der Verwendungszweck, ist die Zeile schon am Inhalt
+ * erkannt. Die Verbindung bleibt gespeichert, eine falsche ließe also dauerhaft eine Zahlung fehlen.
  */
 export async function mitDateienPaaren(tx: Tx, rows: readonly Row[], dateien: ReadonlyMap<string, string[]>): Promise<Map<Row, string>> {
   const t = schema.bankTransactions;
   const gegenseiten = await inBloecken([...dateien.values()].flat(), (block) =>
-    tx.select({ id: t.id, name: t.counterpartyName, iban: t.counterpartyIban, purpose: t.purpose }).from(t).where(inArray(t.id, block)),
+    tx.select({ id: t.id, name: t.counterpartyName, iban: t.counterpartyIban }).from(t).where(inArray(t.id, block)),
   );
   const jeId = new Map(gegenseiten.map((umsatz) => [umsatz.id, umsatz]));
   const paare = new Map<Row, string>();
   for (const [key, gruppe] of gruppiert(rows, (row) => `${row.bookingDate}|${row.amount}`)) {
     const umsaetze = (dateien.get(key) ?? []).map((id) => jeId.get(id)!);
     const gefunden = zuordnen(gruppe, umsaetze, [
-      [(row) => ibanUndZweck(row.counterpartyIban, row.purpose), ({ iban, purpose }) => ibanUndZweck(iban, purpose)],
       [(row) => ibanVon(row.counterpartyIban), ({ iban }) => ibanVon(iban)],
       [(row) => nameVon(row.counterpartyName) || undefined, ({ name, iban }) => (ibanVon(iban) ? undefined : nameVon(name) || undefined)],
       [(row) => (ibanVon(row.counterpartyIban) ? undefined : nameVon(row.counterpartyName) || undefined), ({ name }) => nameVon(name) || undefined],
