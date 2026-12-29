@@ -202,6 +202,24 @@ describe.skipIf(!testDatabaseUrl)("Bankreferenz aus Tag und laufender Nummer (Po
     expect(await namen(konto)).toEqual([`${datei.name} dkb-csv`, "Hosting AG enablebanking"]);
   });
 
+  it("verbindet am Namen auch, wenn nur die Datei eine IBAN nennt", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -500, { name: "Bäcker", iban: "DE89370400440532013000" });
+    await speichere(konto, abruf(konto, [karte(0, "Kiosk"), karte(1, "Bäcker")]).input);
+    expect(await namen(konto)).toEqual(["Bäcker dkb-csv", "Kiosk enablebanking"]);
+  });
+
+  it("verbindet von zwei Zahlungen an dieselbe IBAN die mit dem Verwendungszweck aus der Datei", async () => {
+    const konto = await neuesKonto();
+    await speichere(konto, abruf(konto, []).input);
+    await ausDatei(konto, -8900, { iban: "DE89370400440532013000", purpose: "RECHNUNG  2" });
+    const rechnung = (nummer: number, zweck: string) => ({ ...lastschrift(nummer), remittance_information: [zweck] });
+    await speichere(konto, abruf(konto, [rechnung(0, "Rechnung 1"), rechnung(1, "Rechnung 2")]).input);
+    const zwecke = await sql`select purpose from bank_transactions where bank_account_id = ${konto.id} order by 1`;
+    expect(zwecke.map(({ purpose }) => purpose).sort()).toEqual(["RECHNUNG  2", "Rechnung 1"]);
+  });
+
   it("legt von zwei gleichen Zahlungen die eine, die nicht in der Datei steht, nur einmal an", async () => {
     const konto = await neuesKonto();
     await speichere(konto, abruf(konto, []).input);
