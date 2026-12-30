@@ -77,16 +77,20 @@ const hinweis = async (nurNochOffen: number | null) => {
   const { LohnZahlungen } = await import("./LohnZahlungen.tsx");
   h.slots = [];
   h.i = 0;
-  const tree = LohnZahlungen({ name: "Oktober 2026", data: { ...mitAbrechnung, nurNochOffen } as never });
-  return JSON.stringify(tree).includes("laut Buchhaltung nur noch");
+  const text = JSON.stringify(LohnZahlungen({ name: "Oktober 2026", data: { ...mitAbrechnung, nurNochOffen } as never }));
+  return { warnung: text.includes("laut Buchhaltung nur noch"), bezahlt: text.includes("Laut Buchhaltung ist der Lohn für ") };
 };
 
 describe("Hinweis auf den offenen Lohn", () => {
-  it("erscheint, wenn noch ein Teil offen ist", async () => {
-    expect(await hinweis(200_00)).toBe(true);
+  it("warnt, wenn noch ein Teil offen ist", async () => {
+    expect(await hinweis(200_00)).toEqual({ warnung: true, bezahlt: false });
   });
 
-  it("fehlt, wenn nichts offen ist", async () => {
-    expect(await hinweis(0)).toBe(false);
+  it("nennt den Lohn bezahlt, wenn nichts offen ist", async () => {
+    expect(await hinweis(0)).toEqual({ warnung: false, bezahlt: true });
+  });
+
+  it("fehlt, wenn die Buchhaltung nichts Abweichendes weiß", async () => {
+    expect(await hinweis(null)).toEqual({ warnung: false, bezahlt: false });
   });
 });
