@@ -1,4 +1,5 @@
-import { bekannteIbans, compactIban, documentOpen, invoiceOpen, mehrfacheNummern, skontoZahlfristen, type OpenItem } from "@haben/core";
+import { abweichenderEmpfaenger, bekannteIbans, compactIban, documentOpen, invoiceOpen, mehrfacheNummern, skontoZahlfristen, type OpenItem } from "@haben/core";
+import type { Buyer } from "@haben/dokumente";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { type Db, db, schema, type Tx } from "../../db/index.ts";
 import { documentNotCancelled } from "../../db/document-cancelled.ts";
@@ -36,6 +37,13 @@ function attachSharedOrderReferences(
   }
 }
 
+/** Kunde der Rechnung, auf einem Sammelkontakt mit dem abweichenden Empfänger (#4484) */
+function partei(buyer: Buyer | null): Pick<OpenItem, "partyName" | "empfaenger"> {
+  const partyName = buyer?.name ?? "";
+  const empfaenger = abweichenderEmpfaenger(partyName, buyer?.empfaenger?.name);
+  return { partyName, ...(empfaenger ? { empfaenger } : {}) };
+}
+
 /** Festgeschriebene Rechnungen und Korrekturen, dazu die Stornos, mit Kontakt und Bestellnummern */
 async function finalInvoiceRows(q: Db | Tx) {
   const invoices = await q
@@ -57,6 +65,7 @@ async function finalInvoiceRows(q: Db | Tx) {
       sellerOrderReference: schema.invoices.sellerOrderReference,
       paymentReference: schema.invoices.paymentReference,
       // Bei abgetretenen Forderungen ist das eigene Bankkonto kein Ziel für die Kundenzahlung.
+      nurXml: sql<boolean>`${schema.invoices.xmlFileSha256} is not null`.mapWith(Boolean),
       zielIban: sql<string | null>`case when ${schema.invoices.factoring} is null then ${schema.invoices.seller} ->> 'iban' end`,
     })
     .from(schema.invoices)
@@ -72,6 +81,7 @@ async function finalInvoiceRows(q: Db | Tx) {
       buyer: schema.invoices.buyer,
       contactIban: schema.contacts.iban,
       contactBank: schema.contacts.bankverbindungen,
+      nurXml: sql<boolean>`${schema.invoices.xmlFileSha256} is not null`.mapWith(Boolean),
       externalId: schema.invoices.externalId,
       buyerOrderReference: schema.invoices.buyerOrderReference,
       sellerOrderReference: schema.invoices.sellerOrderReference,
@@ -216,7 +226,7 @@ export async function openItems(q: Db | Tx = db): Promise<OpenItem[]> {
       date: inv.issueDate,
       dueDate: inv.dueDate,
       open,
-      partyName: inv.buyer?.name ?? "",
+      ...partei(inv.buyer),
       partyIbans: bekannteIbans({ iban: inv.contactIban, bankverbindungen: inv.contactBank }),
       ...(directDebitRefs.has(inv.id) ? { references: directDebitRefs.get(inv.id) } : {}),
       ...orderReferencesOf(inv, externalIds.get(inv.id)),
@@ -225,6 +235,7 @@ export async function openItems(q: Db | Tx = db): Promise<OpenItem[]> {
       currency: inv.currency,
       ...(skonto.length > 0 ? { skonto } : {}),
       ...(mitZielkonto && inv.zielIban ? { zielIban: inv.zielIban } : {}),
+      ...(inv.nurXml ? { nurXml: true } : {}),
     });
   }
   attachSharedOrderReferences(items, invoices, cancelled);
@@ -249,10 +260,11 @@ export async function openItems(q: Db | Tx = db): Promise<OpenItem[]> {
       date: storno.issueDate,
       dueDate: storno.issueDate,
       open,
-      partyName: storno.buyer?.name ?? "",
+      ...partei(storno.buyer),
       partyIbans: bekannteIbans({ iban: storno.contactIban, bankverbindungen: storno.contactBank }),
       // Storno erbt die Bestellnummer der Rechnung (#389): die Erstattung beim Dienstleister findet es darüber
       ...orderReferencesOf(storno, externalIds.get(storno.correctsId!)),
+      ...(storno.nurXml ? { nurXml: true } : {}),
     });
   }
   return [...items, ...(await offeneBelege(q))];

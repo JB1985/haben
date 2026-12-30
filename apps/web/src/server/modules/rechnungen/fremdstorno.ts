@@ -1,4 +1,4 @@
-import { belegartWorte } from "@haben/core";
+import { belegartWorte, kaeuferAnzeige } from "@haben/core";
 import { readEInvoice, type IncomingInvoice } from "@haben/dokumente";
 import { cancellationMismatch, hebtGanzAuf } from "./fremdstorno-pruefung.ts";
 import { and, eq, inArray } from "drizzle-orm";
@@ -9,7 +9,8 @@ import { openBooks } from "../buchhaltung/index.ts";
 import { prepareCostCenterCodes } from "../kostenstellen/index.ts";
 import { lockInvoice } from "./advance-vat.ts";
 import { originalProblem } from "./correction-checks.ts";
-import { fremdNummerSchema, looksLikePdf, type NachDemBuchen } from "./fremdsystem.ts";
+import { assertOriginal, originalSatz } from "./fremdrechnung-original.ts";
+import { fremdNummerSchema, type NachDemBuchen } from "./fremdsystem.ts";
 import { assertNichtAusgebucht } from "./invoice-cancellation.ts";
 import { InvoiceError } from "./invoice-error.ts";
 import { getInvoice, type Invoice } from "./invoices.ts";
@@ -17,6 +18,7 @@ import { referenceColumns } from "./order-references.ts";
 import type { RebuiltInvoice } from "./positionen-nachbilden.ts";
 import { assertForeignNumberingCurrent, raiseCounterForForeignNumber } from "./fremdnummer-kreis.ts";
 import { bookTakenOverInvoice, postForeignInvoice, createTakenOverInvoice, type TakenOverInvoice } from "./rechnung-uebernehmen.ts";
+import { buchungsName } from "./sammelkontakt-empfaenger.ts";
 import { versteuerungIssues } from "./versteuerung-pruefung.ts";
 
 /*
@@ -91,7 +93,7 @@ export async function cancellationProposal(xml: IncomingInvoice, q: Db | Tx = db
     number: invoice.number!,
     issueDate: invoice.issueDate,
     gross: invoice.gross,
-    contactName: invoice.buyer?.name ?? null,
+    contactName: kaeuferAnzeige(invoice.buyer) || null,
     problem: problem && `Die E-Rechnung passt nicht: ${problem}.`,
   };
 }
@@ -122,9 +124,9 @@ async function cancellableOriginal(tx: Tx, id: string, issueDate: string, sperre
 
 /** Die E-Rechnung eines Stornos; ohne lesbare lehnt Haben ab, die Angaben von Hand kommen später */
 export async function leseStorno(file: { bytes: Uint8Array; filename: string; mimeType: string }) {
-  if (!looksLikePdf(file.bytes)) throw new InvoiceError("Das Original muss ein PDF sein.");
+  assertOriginal(file.bytes);
   const read = await readEInvoice(file).catch(() => null);
-  if (!read) throw new InvoiceError("Ein Storno aus dem Fremdsystem übernimmt Haben nur aus einer E-Rechnung (ZUGFeRD) im PDF.");
+  if (!read) throw new InvoiceError("Ein Storno aus dem Fremdsystem übernimmt Haben nur aus einer E-Rechnung (ZUGFeRD im PDF oder XML-Datei).");
   return read;
 }
 
@@ -133,7 +135,7 @@ export async function bereiteStornoVor(
   tx: Tx,
   input: z.output<typeof foreignCancellationSchema>,
   read: Awaited<ReturnType<typeof leseStorno>>,
-  pdf: Uint8Array,
+  datei: Uint8Array,
   sperren: boolean,
 ) {
   const company = await openBooks(tx);
@@ -171,7 +173,7 @@ export async function bereiteStornoVor(
     taxTreatment: original.taxTreatment,
     exemptionReason: original.exemptionReason,
     taxDetails: original.taxDetails,
-    note: `Storno der ${belegartWorte(original.documentType).wort} ${original.number} aus dem Fremdsystem übernommen; das PDF ist das Original.`,
+    note: `Storno der ${belegartWorte(original.documentType).wort} ${original.number} aus dem Fremdsystem übernommen; ${originalSatz(datei)}`,
     // Dieselben Referenzen wie die Rechnung, wie beim Storno in Haben (#389): Die Erstattung beim Zahlungsdienstleister
     // nennt die Bestellnummer. Der Verwendungszweck gehört zur Zahlung der Rechnung und wird nicht geerbt (#2554).
     referenzen: { ...referenceColumns(original), paymentReference: "" },
@@ -190,12 +192,12 @@ export async function bereiteStornoVor(
       kost2Id: l.kost2Id,
       ownAccountId: l.ownAccountId,
     })) as RebuiltInvoice["lines"],
-    pdf,
+    original: datei,
     xml: read.xml,
     origin: { externalSource: schema.FREMDSYSTEM, externalId: input.number },
     storno: original,
   };
-  return { beleg, corrects: original, description: `Storno ${input.number} aus dem Fremdsystem · ${contact.name}` };
+  return { beleg, corrects: original, description: `Storno ${input.number} aus dem Fremdsystem · ${buchungsName(beleg)}` };
 }
 
 /** Übernimmt das Storno als festgeschriebenen Beleg und bucht es. Ohne lesbare E-Rechnung lehnt Haben ab: Nur sie belegt Bezug (BT-25) und Beträge. */

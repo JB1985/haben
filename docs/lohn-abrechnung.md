@@ -19,7 +19,7 @@ Frühere Entwürfe sozialversicherungspflichtig Beschäftigter und festgeschrieb
 
 | Grund | Bedeutung |
 | --- | --- |
-| nicht hinterlegt | Für das Jahr fehlen Programmablaufplan oder Werte für Minijobs |
+| nicht hinterlegt | Für das Jahr fehlen die Werte für Minijobs oder der Programmablaufplan, ohne dass das BMF eine Übergangsregel erlassen hat |
 | nicht unterstützt | Ein Fall, den Haben [nicht unterstützt](lohn.md#was-haben-abrechnet), etwa ein Teilmonat |
 | ungültig | Eine Angabe passt nicht, etwa ein Minijob über der Verdienstgrenze des jeweiligen Jahres oder ein Monat außerhalb der Beschäftigung |
 
@@ -35,7 +35,7 @@ Der Entwurf zeigt Brutto, Steuern, den Anteil zur Sozialversicherung, Netto, Aus
 
 - solange Anschrift oder Steuer-ID fehlen, im Minijob zusätzlich Versicherungsnummer, Personengruppe oder Beitragsgruppen,
 - wenn die Stammdaten seit dem Entwurf geändert sind;
-- wenn die Rechnung jetzt ein anderes Ergebnis ergäbe, etwa weil sich das Bundesland in den Firmendaten geändert hat (Kirchensteuersatz, Pflegeversicherung in Sachsen).
+- wenn die Rechnung jetzt ein anderes Ergebnis ergäbe, etwa weil sich das Bundesland in den Firmendaten geändert hat (Kirchensteuersatz, Pflegeversicherung in Sachsen) oder Haben nach einem Update anders rechnet.
 
 Im letzten Fall rechnest du den Entwurf neu.
 
@@ -60,6 +60,8 @@ Das PDF ist die Abrechnung in Textform nach § 108 Abs. 1 GewO und als Bescheini
 - jeden Bezug mit Art und Wirkung auf Steuer-, SV- und Gesamtbrutto, die Bruttoentgelte, die gesetzlichen Abzüge, Netto und Auszahlungsbetrag;
 - mit [Dienstwagen](lohn-dienstwagen.md) den Sachbezug als Bezug und, weil er nicht ausgezahlt wird, als Abzug zwischen Netto und Auszahlungsbetrag (§ 1 Abs. 2 Nr. 6 und 7 EntgBV);
 - zur Information, was der Arbeitgeber zusätzlich trägt.
+
+Rechnet Haben die Lohnsteuer eines Jahres [vorläufig](lohn.md#was-haben-abrechnet), steht das als Vermerk im PDF.
 
 Das Kirchensteuermerkmal darf der Beschäftigte schwärzen (§ 2 Abs. 2 EntgBV).
 

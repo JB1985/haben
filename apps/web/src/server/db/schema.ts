@@ -587,15 +587,21 @@ export const vatFrequencies = pgTable(
 /**
  * Dauerfristverlängerung je Jahr (§ 46–48 UStDV): besteht sie, und welche Sondervorauszahlung ist angemeldet? Gesetzt
  * mit der Echtübermittlung des Antrags oder von Hand, wenn der Antrag außerhalb von Haben gestellt wurde. Ein Jahr ohne
- * Zeile übernimmt die letzte davor.
+ * Zeile übernimmt die letzte davor, aber ohne deren Beginn.
  */
-export const vatExtensions = pgTable("vat_extensions", {
-  year: smallint("year").primaryKey(),
-  active: boolean("active").notNull(),
-  /** Angemeldete Sondervorauszahlung (volle Euro); null bei vierteljährlicher Abgabe oder ohne Anmeldung */
-  sondervorauszahlung: bigint("sondervorauszahlung", { mode: "number" }).$type<Cents>(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const vatExtensions = pgTable(
+  "vat_extensions",
+  {
+    year: smallint("year").primaryKey(),
+    active: boolean("active").notNull(),
+    /** Angemeldete Sondervorauszahlung (volle Euro); null bei vierteljährlicher Abgabe oder ohne Anmeldung */
+    sondervorauszahlung: bigint("sondervorauszahlung", { mode: "number" }).$type<Cents>(),
+    /** Erster Monat des ersten Zeitraums mit Verlängerung (§ 48 Abs. 1 Satz 1 UStDV); null: das ganze Jahr bzw. ab der Gründung */
+    fromMonth: smallint("from_month"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("vat_extensions_from_month", sql`${t.fromMonth} between 1 and 12`)],
+);
 
 /** Prüfungen und Übermittlungen des Antrags auf Dauerfristverlängerung bzw. der Sondervorauszahlung (USt 1 H), nur anhängen */
 export const vatExtensionSubmissions = pgTable(
@@ -2481,6 +2487,8 @@ export const invoices = pgTable(
     pdfSha256: text("pdf_sha256"),
     xml: text("xml"),
     xmlSha256: text("xml_sha256"),
+    /** Übernommene Rechnung ohne PDF (#4203): das Original als XML-Datei im Dokumentenspeicher, Byte für Byte */
+    xmlFileSha256: text("xml_file_sha256"),
     /** Aus einer wiederkehrenden Rechnung erzeugt, mit dem Termin; je Termin genau eine Rechnung */
     /** Zahlungsart (#445): Überweisung oder Einzug per SEPA-Lastschrift mit dem Mandat; eingezogen wird am Fälligkeitstag */
     paymentMethod: text("payment_method", { enum: INVOICE_PAYMENT_METHODS }).notNull().default("ueberweisung"),
@@ -2573,6 +2581,7 @@ export const invoices = pgTable(
     index("invoices_buyer_order_reference_trgm_idx").using("gin", sql`haben_unaccent(${t.buyerOrderReference}) gin_trgm_ops`),
     index("invoices_seller_order_reference_trgm_idx").using("gin", sql`haben_unaccent(${t.sellerOrderReference}) gin_trgm_ops`),
     index("invoices_buyer_name_trgm_idx").using("gin", sql`haben_unaccent(${t.buyer} ->> 'name') gin_trgm_ops`),
+    index("invoices_empfaenger_name_trgm_idx").using("gin", sql`haben_unaccent(${t.buyer} -> 'empfaenger' ->> 'name') gin_trgm_ops`),
     // Einleitung, Hinweis und Lieferscheinnummer für die Suche (#2075), Ausdruck aus volltext.ts
     index("invoices_texte_trgm_idx").using("gin", sql`haben_unaccent(${freitexte(t.intro, t.note, t.despatchAdviceReference)}) gin_trgm_ops`),
     index("invoices_gross_search_idx").on(t.gross),
@@ -6256,6 +6265,8 @@ export type LexofficeImportProgress = {
   papierkramEstimates?: { imported: number; known: number; withoutPdf: number; pdfNachgeholt: number };
   /** sevDesk: Artikel aus GET /Part, in diesem Lauf neu angelegt, mit vorhandenen verknüpft und schon früher übernommen */
   sevdeskArticles?: { imported: number; linked: number; known: number };
+  /** Lexware Office: archivierte, schon vorhandene und Auftragsdokumente ohne PDF (#1911) */
+  lexofficeOrders?: { imported: number; known: number; withoutPdf: number; pdfNachgeholt: number };
   /** Lexware Office: Artikel dieses Laufs im Artikelkatalog (#1910) */
   lexofficeArticles?: { imported: number; linked: number; known: number };
   /** sevDesk: Dateistand der Belege dieses Laufs nach den Zuständen in legacy_file_states (#345) */
@@ -6383,7 +6394,7 @@ export const legacyOrderFiles = pgTable(
     mimeType: text("mime_type").notNull(),
     sha256: text("sha256").notNull(),
     size: integer("size").notNull(),
-    origin: text("origin", { enum: ["sevdesk", "fastbill", "moco", "papierkram", "manuell", "import"] }).notNull(),
+    origin: text("origin", { enum: ["sevdesk", "fastbill", "moco", "papierkram", "lexoffice", "manuell", "import"] }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("legacy_order_files_unique").on(t.orderId, t.sha256)],

@@ -1,4 +1,4 @@
-import { invoiceListStatus, invoiceOpen, legacyReferencedInvoiceId, type InvoiceListStatus } from "@haben/core";
+import { invoiceListStatus, invoiceOpen, legacyReferencedInvoiceId, type InvoiceListStatus, kontaktMitEmpfaenger } from "@haben/core";
 import { and, asc, desc, eq, lte, sql, type SQL } from "drizzle-orm";
 import { db, schema, type Db, type Tx } from "../../db/index.ts";
 import { rechnungSuchbetraege } from "../../db/suchbetraege.ts";
@@ -118,6 +118,7 @@ export const invoiceListFields = {
   correctsId: schema.invoices.correctsId,
   contactId: schema.invoices.contactId,
   externalSource: schema.invoices.externalSource,
+  xmlFileSha256: schema.invoices.xmlFileSha256,
   externalId: schema.invoices.externalId,
   recurringId: schema.invoices.recurringId,
   recurringDate: schema.invoices.recurringDate,
@@ -127,6 +128,8 @@ export const invoiceListFields = {
   abgetreten: sql<boolean>`${schema.invoices.factoring} is not null`,
   contactName: schema.contacts.name,
   buyerName: sql<string | null>`${schema.invoices.buyer} ->> 'name'`,
+  /** Empfänger hinter einem Sammelkontakt (#4484) */
+  recipientName: sql<string | null>`${schema.invoices.buyer} -> 'empfaenger' ->> 'name'`,
   // Markenprofil (#245): festgeschrieben im Aussteller, im Entwurf die Spalte; wie profilDesBelegs (beleg-markenprofil.ts)
   markenprofil: sql<string | null>`coalesce(${schema.invoices.seller} -> 'profil' ->> 'id', ${schema.invoices.letterheadProfileId}::text)`,
   cancelled: sql<boolean>`${schema.invoices.id} in (${cancelledIds})`,
@@ -211,6 +214,8 @@ export async function withListStatus(rows: Awaited<ReturnType<typeof invoiceList
       ...row,
       ...faelligkeit,
       customer: row.buyerName ?? row.contactName ?? "–",
+      /** Zur Anzeige: auf einem Sammelkontakt mit dem Empfänger (#4484); `customer` bleibt der Kunde allein */
+      customerLabel: kontaktMitEmpfaenger(row.buyerName ?? row.contactName ?? "–", row.recipientName),
       listStatus: invoiceListStatus({ ...facts, dueDate: faelligkeit.dueDate }, today),
       paid: facts.paid,
       open,

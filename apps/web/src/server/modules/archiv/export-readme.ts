@@ -63,7 +63,7 @@ Buchungstag, Voranmeldungen nach Zeitraum, das Protokoll nach Zeitpunkt der Änd
 
 INHALT
 
-rechnungen/              Festgeschriebene Ausgangsrechnungen als PDF und E-Rechnungs-XML
+rechnungen/              Festgeschriebene Ausgangsrechnungen als PDF und E-Rechnungs-XML, ohne PDF übernommene nur als XML
                          (bei ZUGFeRD steckt das XML zusätzlich im PDF), dazu
                          rechnungen.csv mit Beträgen und SHA-256 aus der Festschreibung.
                          Entwürfe ohne Rechnungsnummer sind nicht enthalten. Nur wenn
@@ -250,6 +250,8 @@ lexoffice/               Nur bei übernommenem Altbestand: Rechnungen und Belege
                          ELSTER-Protokolle, Kontoauszüge, Finanzberichte der
                          App-Stores, Sonstiges wie die Dateiablage aus sevDesk).
                          Belege aus sevDesk tragen in belege.csv die Tags (Spalte Tags).
+                         Bei Umzug aus Lexware Office außerdem Angebote, Auftragsbestätigungen
+                         und Lieferscheine (auftraege.csv, auftraege/).
 sevdesk/                 Nur bei Umzug aus sevDesk: Angebote, Auftragsbestätigungen und
                          Lieferscheine (auftraege.csv, mit Spalte Tags), Mahnungen,
                          Voranmeldungen, der Verlauf der Objekte im Jahr mit Notizen und

@@ -39,7 +39,7 @@ const zeile = (r: Rechnung, mailed: boolean) => ({
   variant: r.variant,
   documentType: r.documentType,
   status: r.status,
-  customer: r.customer,
+  customer: r.customerLabel,
   contactName: r.contactName,
   issueDate: r.issueDate,
   dueDate: r.dueDate,
@@ -59,6 +59,8 @@ const zeile = (r: Rechnung, mailed: boolean) => ({
   format: r.format,
   /** Aus einem Fremdsystem übernommen: Die Vorschau zeigt dann die E-Rechnung (#3902) */
   uebernommen: r.externalSource === schema.FREMDSYSTEM,
+  /** Ohne PDF übernommen (#4203): Die XML-Datei ist die Rechnung */
+  nurXml: r.xmlFileSha256 !== null,
 });
 
 /**
