@@ -1,9 +1,13 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
+import { belegterSpeicher } from "./prozess-speicher.ts";
 import type { RenderedSheet, RenderJob, RenderRequest, RenderResponse } from "./render-protocol.ts";
 import { PACKAGE_DIR } from "./typst-compiler.ts";
 
 export const RENDER_TIMEOUT_MS = 5_000;
+/** Gemessen: 201 Seiten mit Tabellen rund 250 MB, 48 MB eigene Schriften rund 280 MB */
+export const RENDER_MAX_MEMORY_BYTES = 1024 * 1024 * 1024;
+const MEMORY_CHECK_MS = 25;
 export const RENDER_IDLE_MS = 5 * 60_000;
 const WORKER_PATH = join(PACKAGE_DIR, "src", "render-worker.ts");
 /** Port 9 („discard“) auf dem eigenen Rechner: Typst scheitert beim Paketabruf sofort, statt zu warten */
@@ -50,6 +54,8 @@ interface Pending {
 export interface RenderClientOptions {
   timeoutMs?: number;
   idleMs?: number;
+  /** Belegter Speicher (RSS), ab dem der Prozess beendet wird */
+  maxMemoryBytes?: number;
   /** Austauschbar für Tests */
   workerPath?: string;
   /** Eigener Paket-Cache, etwa eines Layouts mit freigegebenen Paketen; ohne gibt es keine Pakete */
@@ -85,12 +91,13 @@ function spawnWorker(workerPath: string, cacheDir?: string): ChildProcess {
 export function createRenderClient({
   timeoutMs = RENDER_TIMEOUT_MS,
   idleMs = RENDER_IDLE_MS,
+  maxMemoryBytes = RENDER_MAX_MEMORY_BYTES,
   workerPath = WORKER_PATH,
   cacheDir,
 }: RenderClientOptions = {}): RenderClient {
   const queue: Pending[] = [];
   let child: ChildProcess | undefined;
-  let running: (Pending & { id: number; timer: NodeJS.Timeout }) | undefined;
+  let running: (Pending & { id: number; timer: NodeJS.Timeout; memory: NodeJS.Timeout }) | undefined;
   let idleTimer: NodeJS.Timeout | undefined;
   let nextId = 1;
   /** Eigene Schriften, die der laufende Prozess schon hat; ein neuer Prozess bekommt sie wieder ganz */
@@ -106,6 +113,7 @@ export function createRenderClient({
     const done = running;
     running = undefined;
     clearTimeout(done.timer);
+    clearInterval(done.memory);
     settle(done);
     next();
   };
@@ -145,7 +153,16 @@ export function createRenderClient({
       stop();
       finish((p) => p.reject(new Error(`Das Rendern hat das Zeitlimit von ${timeoutMs / 1000} Sekunden überschritten.`)));
     }, timeoutMs);
-    running = { ...pending, id, timer };
+    const { pid } = child;
+    const memory = setInterval(() => {
+      void belegterSpeicher(pid).then((bytes) => {
+        // Ohne Messwert bleibt das Zeitlimit
+        if (running?.id !== id || typeof bytes !== "number" || bytes < maxMemoryBytes) return;
+        stop();
+        finish((p) => p.reject(new Error(`Das Rendern hat das Speicherlimit von ${Math.round(maxMemoryBytes / 1024 / 1024)} MB überschritten.`)));
+      });
+    }, MEMORY_CHECK_MS);
+    running = { ...pending, id, timer, memory };
     const fonts = (pending.job.fonts ?? []).map(({ sha256, base64 }) => (sentFonts.has(sha256) ? { sha256 } : { sha256, base64 }));
     for (const { sha256 } of fonts) sentFonts.add(sha256);
     const request: RenderRequest = { ...pending.job, id, fonts };

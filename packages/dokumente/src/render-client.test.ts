@@ -74,6 +74,17 @@ describe("Render-Prozess", () => {
     await expect(client.render(vorlage("kurz.typ", "Hallo"))).resolves.toMatchObject({ pages: 1 });
   }, 15_000);
 
+  it("beendet eine Vorlage über der Speichergrenze und rendert danach weiter", async () => {
+    const knapp = createRenderClient({ timeoutMs: 5_000, maxMemoryBytes: 250 * 1024 * 1024 });
+    try {
+      // Endlich, damit der Test auch ohne die Grenze nur rund 0,5 GB belegt
+      await expect(knapp.render(vorlage("speicher.typ", "#{ let a = range(15000000); a.len() }"))).rejects.toThrow(/Speicherlimit/);
+      await expect(knapp.render(vorlage("speicher-danach.typ", "Hallo"))).resolves.toMatchObject({ pages: 1 });
+    } finally {
+      knapp.close();
+    }
+  }, 15_000);
+
   it("arbeitet Aufträge hinter einem abgebrochenen ab", async () => {
     const lang = client.render(vorlage("lang2.typ", ENDLOS));
     const danach = client.render(vorlage("danach.typ", "Danach"));
