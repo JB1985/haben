@@ -85,8 +85,9 @@ function spawnWorker(workerPath: string, cacheDir?: string): ChildProcess {
 }
 
 /**
- * Hält einen Render-Prozess warm und gibt ihm die Aufträge nacheinander. Überschreitet einer das Zeitlimit, wird der
- * Prozess hart beendet und für den nächsten neu gestartet; ohne Aufträge endet er nach idleMs von selbst.
+ * Hält einen Render-Prozess warm und gibt ihm die Aufträge nacheinander. Überschreitet einer das Zeitlimit oder die
+ * Speichergrenze, wird der Prozess hart beendet und für den nächsten neu gestartet; ohne Aufträge endet er nach idleMs
+ * von selbst.
  */
 export function createRenderClient({
   timeoutMs = RENDER_TIMEOUT_MS,
@@ -147,6 +148,7 @@ export function createRenderClient({
       return;
     }
     clearTimeout(idleTimer);
+    const benutzt = child !== undefined;
     child ??= start();
     const id = nextId++;
     const timer = setTimeout(() => {
@@ -159,6 +161,8 @@ export function createRenderClient({
         // Ohne Messwert bleibt das Zeitlimit
         if (running?.id !== id || typeof bytes !== "number" || bytes < maxMemoryBytes) return;
         stop();
+        // Der Prozess hält noch Speicher früherer Aufträge (Cache von Typst): Erst in einem neuen zählt nur dieser
+        if (benutzt) return finish((p) => queue.unshift(p));
         finish((p) => p.reject(new Error(`Das Rendern hat das Speicherlimit von ${Math.round(maxMemoryBytes / 1024 / 1024)} MB überschritten.`)));
       });
     }, MEMORY_CHECK_MS);
