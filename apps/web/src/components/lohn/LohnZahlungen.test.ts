@@ -72,3 +72,21 @@ describe("Ausführungsdatum der Lohnzahlungen", () => {
     expect(await ausfuehrungsdatum([leer, mitAbrechnung])).toBe("2026-10-30");
   });
 });
+
+const hinweis = async (nurNochOffen: number | null) => {
+  const { LohnZahlungen } = await import("./LohnZahlungen.tsx");
+  h.slots = [];
+  h.i = 0;
+  const tree = LohnZahlungen({ name: "Oktober 2026", data: { ...mitAbrechnung, nurNochOffen } as never });
+  return JSON.stringify(tree).includes("laut Buchhaltung nur noch");
+};
+
+describe("Hinweis auf den offenen Lohn", () => {
+  it("erscheint, wenn noch ein Teil offen ist", async () => {
+    expect(await hinweis(200_00)).toBe(true);
+  });
+
+  it("fehlt, wenn nichts offen ist", async () => {
+    expect(await hinweis(0)).toBe(false);
+  });
+});

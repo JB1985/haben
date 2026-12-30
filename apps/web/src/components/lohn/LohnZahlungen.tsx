@@ -159,7 +159,7 @@ export function LohnZahlungen({ name, data }: { name: string; data: Data }) {
         </p>
       ) : (
         <>
-          {data.nurNochOffen !== null && (
+          {data.nurNochOffen !== null && data.nurNochOffen > 0 && (
             <div className="banner" role="note">
               <Icon name="alert" />
               <span>
