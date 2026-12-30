@@ -587,7 +587,9 @@ describe.skipIf(!testDatabaseUrl)("Konten wählen beim Verbinden über Enable Ba
       const lauf = sync.chooseConnectionAccounts(ACTOR, r.connectionId, [uid(giro), uid(tagesgeld)]).catch((e: Error) => e);
       // Warten, bis chooseConnectionAccounts auf die gesperrte Zeile wartet (ohne FOR UPDATE erst beim UPDATE → Deadlock mit audit_log)
       for (let i = 0; i < 100; i++) {
-        const [{ n } = { n: 0 }] = await conn<{ n: number }[]>`select count(*)::int as n from pg_locks where not granted`;
+        const [{ n } = { n: 0 }] = await conn<
+          { n: number }[]
+        >`select count(*)::int as n from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`;
         if (n > 0) break;
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
