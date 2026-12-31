@@ -176,8 +176,8 @@ for (const eingabe of ["Maus", "Tastatur, dann Maus"] as const) {
     await feld.evaluate((element) => element.scrollIntoView({ block: "center" }));
     await feld.click();
     if (eingabe === "Tastatur, dann Maus") await feld.press("Home");
-    const name = mitKonto(TAX_TREATMENTS.reverse_charge.label);
-    const eintrag = page.getByRole("option", { name });
+    const name = TAX_TREATMENTS.reverse_charge.label;
+    const eintrag = page.getByRole("option", { name: mitKonto(name) });
     // Nur die Bezeichnung ist sichtbar, die Beschreibung liegt noch unter dem Listenrand.
     await eintrag.evaluate((element) => {
       const liste = element.closest('[role="listbox"]')!;
