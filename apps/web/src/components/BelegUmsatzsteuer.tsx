@@ -1,4 +1,6 @@
 import type { SelfAssessedTax } from "@haben/core";
+import { eingangSteuerKonto, mitNummer } from "../lib/konto-nummer.ts";
+import { useKonten } from "../lib/use-konten.ts";
 import { Field } from "./Field.tsx";
 import { Select, type SelectOption } from "./Select.tsx";
 
@@ -72,6 +74,11 @@ export function BelegUmsatzsteuer({
   looksLikeReverseCharge: boolean;
   kleinunternehmer: boolean;
 }) {
+  const konten = useKonten();
+  const optionen = UMSATZSTEUER_OPTIONEN.map((o) => ({
+    ...o,
+    label: mitNummer(o.label, konten && eingangSteuerKonto(konten.kontenrahmen, (o.value || null) as SelfAssessedTax | null, kleinunternehmer)),
+  }));
   const erwerbKleinunternehmer = kleinunternehmer && value === "ig_erwerb";
   const erklaerung = erwerbKleinunternehmer ? ERWERB_KLEINUNTERNEHMER : value && ERKLAERUNG[value];
   return (
@@ -87,9 +94,7 @@ export function BelegUmsatzsteuer({
         }
         announceHint
       >
-        {(control) => (
-          <Select {...control} value={value ?? ""} options={UMSATZSTEUER_OPTIONEN} onChange={(next) => onChange((next || null) as SelfAssessedTax | null)} />
-        )}
+        {(control) => <Select {...control} value={value ?? ""} options={optionen} onChange={(next) => onChange((next || null) as SelfAssessedTax | null)} />}
       </Field>
       {erklaerung && (
         <details>

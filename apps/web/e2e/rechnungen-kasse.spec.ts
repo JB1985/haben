@@ -389,10 +389,10 @@ test("Kasse: Bareinnahme ohne Rechnung als Tagessumme mit Steuer und Notiz, Stor
   await go("/kasse");
   const form = page.getByRole("form", { name: "Kassenbuchung eintragen" });
   await pickOption(form.getByRole("combobox", { name: "Art" }), "Bareinnahme ohne Rechnung");
-  // Regelbesteuert: 19 %, 7 % oder steuerfrei; die Kleinunternehmer-Option fehlt
+  // Regelbesteuert: 19 %, 7 % oder steuerfrei; die Kleinunternehmer-Option fehlt; dahinter das Erlöskonto (#4566)
   const steuer = form.getByLabel("Umsatzsteuer");
   await expect(steuer).toHaveValue("regulaer:1900");
-  await expect(steuer.getByRole("option")).toHaveText(["Regulär 19 %", "Regulär 7 %", "steuerfrei (§ 4 Nr. 8 bis 29 UStG)"]);
+  await expect(steuer.getByRole("option")).toHaveText(["Regulär 19 % (8400)", "Regulär 7 % (8300)", "steuerfrei (§ 4 Nr. 8 bis 29 UStG) (8100)"]);
   // Die Notiz ist Pflicht: Ohne Rechnung ist sie der Nachweis
   await expect(form.getByLabel("Notiz")).toHaveAttribute("required", "");
   // Das Formular der Bareinnahme prüft axe am Desktop und am Handy (WCAG 2.2 AA wie barrierefreiheit.spec.ts)

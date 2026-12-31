@@ -1,13 +1,16 @@
 import {
+  type Kontenrahmen,
   type KontoArt,
   type Rechtsform,
   aufKontoAngeboten,
   direktBuchungenFuerKonto,
   directBookingLabel,
+  directPosting,
   direktKategorienFuerKonto,
   kategorienMitKonto,
   sphaerenAktiv,
 } from "@haben/core";
+import { mitNummer } from "../../lib/konto-nummer.ts";
 import { auszugZumUmsatz, dauerbelegReiheZu, klaerungView, neutralizationView, type transactionDetail, vonHand } from "../modules/bank/index.ts";
 import { ownAccountsOverview } from "../modules/eigene-konten/index.ts";
 import { loadCompany } from "../modules/stammdaten/index.ts";
@@ -27,7 +30,11 @@ export async function zuordnungAuswahl(konto: KontoArt | null) {
 }
 
 /** Dieselben Details und kontobezogenen Buchungsarten beim ersten Laden und beim Wechsel des Umsatzes. */
-export async function umsatzZuordnung(detail: Awaited<ReturnType<typeof transactionDetail>>, konto: KontoArt, rechtsform: Rechtsform) {
+export async function umsatzZuordnung(
+  detail: Awaited<ReturnType<typeof transactionDetail>>,
+  konto: KontoArt,
+  { rechtsform, kontenrahmen }: { rechtsform: Rechtsform; kontenrahmen: Kontenrahmen },
+) {
   return {
     detail: detail
       ? {
@@ -45,7 +52,12 @@ export async function umsatzZuordnung(detail: Awaited<ReturnType<typeof transact
         }
       : null,
     // Auf einem privaten Konto entfallen Angebote (#873), bei einem Zahlungsdienstleister bleiben die Gebühren (#2864)
-    directKinds: direktBuchungenFuerKonto(rechtsform, konto).map((value) => ({ value, label: directBookingLabel(value, rechtsform) })),
+    directKinds: direktBuchungenFuerKonto(rechtsform, konto).map((value) => {
+      const name = directBookingLabel(value, rechtsform);
+      // Das Gegenkonto (#4566), bei „Privat“ nach der Richtung des Umsatzes Entnahme oder Einlage
+      const [, gegenkonto] = directPosting(value, detail && detail.transaction.amount > 0 ? 1 : -1, kontenrahmen, rechtsform);
+      return { value, name, label: mitNummer(name, gegenkonto!.account) };
+    }),
     ueberzahlungAngeboten: aufKontoAngeboten("ueberzahlung", konto.purpose),
     ...(await zuordnungAuswahl(konto)),
   };

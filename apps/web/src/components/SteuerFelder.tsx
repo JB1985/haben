@@ -1,4 +1,6 @@
 import type { Steuerart, SteuerPosten } from "@haben/core";
+import { mitNummer, type Steuerzahlung, steuerzahlungKonto } from "../lib/konto-nummer.ts";
+import { useKonten } from "../lib/use-konten.ts";
 import { Field } from "./Field.tsx";
 import { kalenderjahr } from "@haben/core";
 
@@ -52,12 +54,20 @@ export function SteuerFelder({
   value,
   onChange,
   jahrFehler,
+  zahlung,
 }: {
   options: SteuerOptionen;
   value: SteuerWahl;
   onChange: (wahl: SteuerWahl) => void;
   jahrFehler?: string | undefined;
+  /** Betrag und Tag des Umsatzes, für die Kontonummern */
+  zahlung: Steuerzahlung;
 }) {
+  const konten = useKonten();
+  const nummer = (patch: Partial<SteuerWahl>) => {
+    const angabe = steuerangabe({ ...value, ...patch });
+    return konten && angabe && steuerzahlungKonto(konten.kontenrahmen, konten.rechtsform, konten.wirtschaftsjahr, angabe, zahlung);
+  };
   return (
     <div className="stack" style={{ gap: 8 }}>
       <div className="form-row" style={{ gridTemplateColumns: "minmax(0, 1fr) 6.5em" }}>
@@ -66,7 +76,7 @@ export function SteuerFelder({
             <select {...control} value={value.art} onChange={(e) => onChange({ ...value, art: e.target.value as Steuerart })}>
               {options.steuerarten.map((s) => (
                 <option key={s.value} value={s.value}>
-                  {s.label}
+                  {mitNummer(s.label, nummer({ art: s.value }))}
                 </option>
               ))}
             </select>
@@ -90,7 +100,7 @@ export function SteuerFelder({
           <select {...control} value={value.posten} onChange={(e) => onChange({ ...value, posten: e.target.value as SteuerPosten })}>
             {options.steuerPosten.map((p) => (
               <option key={p.value} value={p.value}>
-                {p.label}
+                {mitNummer(p.label, nummer({ posten: p.value }))}
               </option>
             ))}
           </select>

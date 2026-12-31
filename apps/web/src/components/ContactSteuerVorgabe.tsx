@@ -2,10 +2,13 @@ import {
   behandlungPasstZurFirma,
   KEINE_KONTAKT_VORGABE,
   KEINE_KONTAKT_VORGABE_GRUND,
+  type Kontenrahmen,
   type Section4Provision,
   TAX_TREATMENTS,
   type TaxTreatment,
 } from "@haben/core";
+import { behandlungText } from "../lib/konto-nummer.ts";
+import { useKonten } from "../lib/use-konten.ts";
 import { befreiungsOptionen } from "./BefreiungFelder.tsx";
 import { Field } from "./Field.tsx";
 import { treatmentGroups } from "./OutgoingTaxFields.tsx";
@@ -50,15 +53,15 @@ const AM_KONTAKT: Partial<Record<TaxTreatment, Partial<SelectOption>>> = {
 };
 
 /** „wie in den Einstellungen“ vorn, darunter die Gruppen des Editors mit denselben Sperren für Kleinunternehmer; Gesperrtes ans Ende */
-export function steuerVorgabeGruppen(kleinunternehmer: boolean): SelectGroup[] {
-  const firma = kleinunternehmer ? TAX_TREATMENTS.kleinunternehmer.kurz : TAX_TREATMENTS.regulaer.kurz;
-  const gruppen = treatmentGroups(kleinunternehmer).map(({ title, options }) => ({
+export function steuerVorgabeGruppen(kleinunternehmer: boolean, kontenrahmen: Kontenrahmen | null = null): SelectGroup[] {
+  const firma = behandlungText(kontenrahmen, kleinunternehmer ? "kleinunternehmer" : "regulaer");
+  const gruppen = treatmentGroups(kleinunternehmer, undefined, kontenrahmen).map(({ title, options }) => ({
     title,
     options: options
       // Gesperrtes steht im geschlossenen Feld nur, wenn es vor dem Wechsel der Kleinunternehmerregelung gespeichert wurde
       .map((o) => ({
         ...o,
-        ...(o.disabledReason ? { closedLabel: giltNicht(TAX_TREATMENTS[o.value as TaxTreatment].kurz) } : AM_KONTAKT[o.value as TaxTreatment]),
+        ...(o.disabledReason ? { closedLabel: giltNicht(behandlungText(kontenrahmen, o.value as TaxTreatment)) } : AM_KONTAKT[o.value as TaxTreatment]),
       }))
       .sort((a, b) => Number(Boolean(a.disabledReason)) - Number(Boolean(b.disabledReason))),
   }));
@@ -85,6 +88,7 @@ export function ContactSteuerVorgabe({
   kleinunternehmer: boolean;
 }) {
   const { taxTreatment, taxExemption } = value;
+  const konten = useKonten();
   const vorschrift = taxExemption ? `${taxExemption.number}${taxExemption.letter ?? ""}` : "";
   return (
     <>
@@ -101,7 +105,7 @@ export function ContactSteuerVorgabe({
             {...control}
             name="taxTreatment"
             value={taxTreatment}
-            groups={steuerVorgabeGruppen(kleinunternehmer)}
+            groups={steuerVorgabeGruppen(kleinunternehmer, konten?.kontenrahmen)}
             onChange={(treatment) => onChange({ taxTreatment: treatment as TaxTreatment | "", taxExemption: treatment === "steuerfrei" ? taxExemption : null })}
           />
         )}

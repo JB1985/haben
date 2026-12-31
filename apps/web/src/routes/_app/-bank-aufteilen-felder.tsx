@@ -107,7 +107,13 @@ export function ZielFelder({
   if (row.target === "steuer")
     return (
       <div style={{ gridColumn: "1 / -1" }}>
-        <SteuerFelder options={optionen.steuer} value={row.steuer} onChange={(steuer) => update({ steuer })} jahrFehler={error("jahr")} />
+        <SteuerFelder
+          options={optionen.steuer}
+          value={row.steuer}
+          onChange={(steuer) => update({ steuer })}
+          jahrFehler={error("jahr")}
+          zahlung={{ amount: amount || -1, bookingDate: buchungstag }}
+        />
       </div>
     );
   if (row.target === "darlehen")

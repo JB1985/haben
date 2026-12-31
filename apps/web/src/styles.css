@@ -635,6 +635,8 @@ html:has(.split-menu) { scroll-padding-block: 0; }
 }
 /* Steuersatz am Beleg (#696): schmales Feld, die Liste braucht Platz für Satz und Zeile darunter */
 .tax-rate-field .combobox-popup { min-width: 240px; }
+/* Spalte „USt“ einer Position: breiter als das Feld, sonst bricht die Kontonummer unter dem Satz um */
+.line-steuersatz .combobox-popup { min-width: 128px; }
 /* Einheit neben der Menge (#355): Das Feld ist nur 76 px breit, die Liste darf breiter sein, damit „Monat“ nicht umbricht */
 .combo-field .combobox-popup { min-width: 160px; }
 /* Das Merkmal „Eigener Satz, § 24 UStG“ bricht in der schmalen Spalte um, statt über das Feld daneben zu ragen */
