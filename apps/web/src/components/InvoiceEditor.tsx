@@ -88,8 +88,8 @@ export function InvoiceEditor(props: InvoiceEditorProps) {
 
             {schluss && <InvoiceDeductsCard editor={editor} />}
 
-            {/* Eine Anzahlung bucht bis zur Leistung nicht auf ein Erlöskonto, deshalb dort ohne Kontonummern (#4566) */}
-            <KontenContext value={istAnzahlung(editor) ? null : konten}>
+            {/* Ein Angebot bucht nichts, eine Anzahlung bei Bilanzierung bis zur Leistung nicht auf ein Erlöskonto: ohne Kontonummern (#4566) */}
+            <KontenContext value={editor.quote || istAnzahlung(editor) ? null : konten}>
               <InvoiceEditorLines editor={editor} />
 
               <InvoiceEditorAbschnitte

@@ -15,6 +15,8 @@ export interface SteuerWahl {
 export interface SteuerOptionen {
   steuerarten: { value: Steuerart; label: string }[];
   steuerPosten: { value: SteuerPosten; label: string }[];
+  /** Umsatz auf einem Konto mit dem Zweck privat: Steuern des Inhabers bucht Haben dort nicht */
+  privatesKonto?: boolean | undefined;
 }
 
 /** Vorbelegung: Steuer des Vorjahres der Zahlung, die erste Steuerart der Rechtsform */
@@ -64,9 +66,9 @@ export function SteuerFelder({
   zahlung: Steuerzahlung;
 }) {
   const konten = useKonten();
-  const nummer = (patch: Partial<SteuerWahl>) => {
-    const angabe = steuerangabe({ ...value, ...patch });
-    return konten && angabe && steuerzahlungKonto(konten.kontenrahmen, konten.rechtsform, konten.wirtschaftsjahr, angabe, zahlung);
+  const nummer = (art: Steuerart) => {
+    const angabe = steuerangabe({ ...value, art });
+    return konten && angabe && steuerzahlungKonto(konten.kontenrahmen, konten.rechtsform, konten.wirtschaftsjahr, angabe, zahlung, options.privatesKonto);
   };
   return (
     <div className="stack" style={{ gap: 8 }}>
@@ -76,7 +78,7 @@ export function SteuerFelder({
             <select {...control} value={value.art} onChange={(e) => onChange({ ...value, art: e.target.value as Steuerart })}>
               {options.steuerarten.map((s) => (
                 <option key={s.value} value={s.value}>
-                  {mitNummer(s.label, nummer({ art: s.value }))}
+                  {mitNummer(s.label, nummer(s.value))}
                 </option>
               ))}
             </select>
@@ -100,7 +102,7 @@ export function SteuerFelder({
           <select {...control} value={value.posten} onChange={(e) => onChange({ ...value, posten: e.target.value as SteuerPosten })}>
             {options.steuerPosten.map((p) => (
               <option key={p.value} value={p.value}>
-                {mitNummer(p.label, nummer({ posten: p.value }))}
+                {p.label}
               </option>
             ))}
           </select>

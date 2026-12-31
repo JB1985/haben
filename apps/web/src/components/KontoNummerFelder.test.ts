@@ -26,7 +26,14 @@ describe("Auswahllisten mit Kontonummer (#4566)", () => {
   it("nennt in Rechnung und Kontakt das Konto offen und geschlossen, beim Verkauf einer Anlage das Verkaufskonto", () => {
     const finden = (gruppen: ReturnType<typeof treatmentGroups>, wert: string) => gruppen.flatMap((g) => g.options).find((o) => o.value === wert);
     const rechnung = finden(treatmentGroups(false, undefined, "SKR03"), "drittland");
-    expect([rechnung?.label, rechnung?.closedLabel]).toEqual([expect.stringMatching(/ \(8338\)$/), expect.stringMatching(/ \(8338\)$/)]);
+    // Geschlossen steht die Nummer für sich, damit das Feld den Namen kürzt und nicht sie
+    expect([rechnung?.label, rechnung?.closedLabel, rechnung?.closedEnd]).toEqual([
+      expect.stringMatching(/ \(8338\)$/),
+      expect.stringMatching(/Umsatzsteuer$/),
+      "(8338)",
+    ]);
+    const gesperrt = finden(steuerVorgabeGruppen(true, "SKR04"), "reverse_charge");
+    expect([gesperrt?.closedLabel, gesperrt?.closedEnd]).toEqual([expect.not.stringContaining("4336"), "(4336)"]);
     expect(finden(steuerVorgabeGruppen(false, "SKR04"), "reverse_charge")?.label).toMatch(/ \(4336\)$/);
     expect(finden(treatmentGroups(false, undefined, "SKR04", true), "ig_lieferung")?.label).not.toBe(
       finden(treatmentGroups(false, undefined, "SKR04"), "ig_lieferung")?.label,

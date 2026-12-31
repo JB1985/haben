@@ -6,6 +6,7 @@ import { neuenKontaktOeffnen } from "./einrichtung.ts";
 import { editorAbschnittOeffnen } from "./editor-abschnitte.ts";
 import { gehe } from "./warten.ts";
 import { kombinationen } from "./nacht.ts";
+import { mitKonto } from "./konto-name.ts";
 
 /**
  * Die aufgeklappte Liste (components/OptionList.tsx) liegt als Popover in der obersten Ebene, am Feld per CSS Anchor
@@ -175,8 +176,8 @@ for (const eingabe of ["Maus", "Tastatur, dann Maus"] as const) {
     await feld.evaluate((element) => element.scrollIntoView({ block: "center" }));
     await feld.click();
     if (eingabe === "Tastatur, dann Maus") await feld.press("Home");
-    const name = TAX_TREATMENTS.reverse_charge.label;
-    const eintrag = page.getByRole("option", { name, exact: true });
+    const name = mitKonto(TAX_TREATMENTS.reverse_charge.label);
+    const eintrag = page.getByRole("option", { name });
     // Nur die Bezeichnung ist sichtbar, die Beschreibung liegt noch unter dem Listenrand.
     await eintrag.evaluate((element) => {
       const liste = element.closest('[role="listbox"]')!;

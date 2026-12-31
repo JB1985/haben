@@ -9,7 +9,7 @@ import {
   type OutgoingTaxDetails,
   type TaxTreatment,
 } from "@haben/core";
-import { behandlungKonto, behandlungText, mitNummer } from "../lib/konto-nummer.ts";
+import { behandlungKonto, mitNummer } from "../lib/konto-nummer.ts";
 import { land } from "../lib/land.ts";
 import { useKonten } from "../lib/use-konten.ts";
 import { useId } from "react";
@@ -95,11 +95,12 @@ export function treatmentGroups(
   return TREATMENT_GROUPS.map(({ title, treatments }) => {
     const options = treatments.map(([value, description]) => {
       const reason = exclusionReason(value, kleinunternehmer, amLeistungstag);
-      const label = mitNummer(TAX_TREATMENTS[value].label, kontenrahmen && behandlungKonto(kontenrahmen, value, assetDisposal));
+      const konto = kontenrahmen && behandlungKonto(kontenrahmen, value, assetDisposal);
       return {
         value,
-        label,
-        closedLabel: behandlungText(kontenrahmen, value, assetDisposal),
+        label: mitNummer(TAX_TREATMENTS[value].label, konto),
+        closedLabel: TAX_TREATMENTS[value].kurz,
+        closedEnd: konto ? `(${konto})` : undefined,
         description,
         ...(reason ? { disabledReason: reason } : {}),
       };

@@ -21,6 +21,7 @@ import { editorAbschnittKopf, editorAbschnittOeffnen } from "./editor-abschnitte
 import { bezeichnungFeld } from "./positionen.ts";
 import { pickOption } from "./pick-option.ts";
 import { abgearbeitet, gehe, warteAufSeite } from "./warten.ts";
+import { mitKonto } from "./konto-name.ts";
 
 /**
  * Abschnitt von rechnungen (#1742) mit eigenem Server und eigener Datenbank, parallel zu den anderen Abschnitten:
@@ -617,7 +618,7 @@ test("Kasse: Bareinnahme ohne Rechnung aus einem Monat, in dem noch § 19 galt, 
   await form.getByLabel("Datum").fill(datum);
   const steuer = form.getByLabel("Umsatzsteuer");
   // Für dieses Datum ist nur „Kleinunternehmer“ oder „steuerfrei“ buchbar; 19 % lehnt der Server ab
-  await expect(steuer.getByRole("option")).toHaveText(["Kleinunternehmer (§ 19 UStG)", "steuerfrei (§ 4 Nr. 8 bis 29 UStG)"]);
+  await expect(steuer.getByRole("option")).toHaveText([mitKonto("Kleinunternehmer (§ 19 UStG)"), mitKonto("steuerfrei (§ 4 Nr. 8 bis 29 UStG)")]);
   await expect(steuer).toHaveValue("kleinunternehmer:0");
   await form.getByLabel("Betrag (€)").fill("25,00");
   await form.getByLabel("Notiz").fill("Flohmarkt, Tagessumme");

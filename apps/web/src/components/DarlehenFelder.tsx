@@ -11,7 +11,7 @@ export interface DarlehenWahl {
 
 export interface DarlehenOptionen {
   /** Mit der Vorgabe der Kostenstellen am Darlehen (#3672) und dem Konto je Teil einer Rate */
-  loans: { value: string; label: string; defaultKost1Id: string | null; defaultKost2Id: string | null; konten: Record<DarlehenTeil, string> }[];
+  loans: { value: string; name: string; bestand: string; defaultKost1Id: string | null; defaultKost2Id: string | null; konten: Record<DarlehenTeil, string> }[];
   loanParts: { value: DarlehenTeil; label: string }[];
 }
 
@@ -44,7 +44,7 @@ export function DarlehenFelder({ options, value, onChange }: { options: Darlehen
             <select {...control} value={value.loanId} onChange={(e) => onChange({ ...value, loanId: e.target.value })}>
               {options.loans.map((l) => (
                 <option key={l.value} value={l.value}>
-                  {mitNummer(l.label, l.konten.tilgung)}
+                  {mitNummer(l.name, l.konten.tilgung)} · {l.bestand}
                 </option>
               ))}
             </select>

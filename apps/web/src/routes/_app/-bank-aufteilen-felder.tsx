@@ -3,6 +3,7 @@ import { DarlehenFelder, type DarlehenOptionen } from "../../components/Darlehen
 import { Field } from "../../components/Field.tsx";
 import { KategorieFelder, type KategorieOptionen } from "../../components/KategorieFelder.tsx";
 import { SteuerFelder, type SteuerOptionen } from "../../components/SteuerFelder.tsx";
+import { mitNummer } from "../../lib/konto-nummer.ts";
 import { DARLEHEN_OPTION, type Data, KATEGORIE_OPTION, STEUER_OPTION, itemLabel } from "./-bank-daten.ts";
 import { direktkonto, type SplitRow, type SplitTarget } from "./-bank-aufteilen.tsx";
 import { type Direktkonto, DirektkontoWahl } from "./-bank-eigenes-konto.tsx";
@@ -15,6 +16,7 @@ export function SplitTargetField({
   target,
   candidates,
   directKinds,
+  amount,
   error,
   onChange,
 }: {
@@ -22,6 +24,8 @@ export function SplitTargetField({
   target: string;
   candidates: SplitTarget[];
   directKinds: Data["directKinds"];
+  /** Betrag des Teils, sonst des Umsatzes: Sein Vorzeichen entscheidet bei „Privat“ über Entnahme oder Einlage */
+  amount: number;
   error: string | undefined;
   onChange: (value: string, item?: SplitTarget) => void;
 }) {
@@ -49,7 +53,12 @@ export function SplitTargetField({
           </optgroup>
           {/* Die Aufladung bleibt eine Einzelbuchung und ist kein Teil einer Aufteilung (#1356). */}
           <optgroup label="Direkt buchen">
-            {[...directKinds, KATEGORIE_OPTION, STEUER_OPTION, DARLEHEN_OPTION].map((kind) => (
+            {directKinds.map((kind) => (
+              <option key={kind.value} value={kind.value}>
+                {mitNummer(kind.name, amount > 0 ? kind.konten.eingang : kind.konten.ausgang)}
+              </option>
+            ))}
+            {[KATEGORIE_OPTION, STEUER_OPTION, DARLEHEN_OPTION].map((kind) => (
               <option key={kind.value} value={kind.value}>
                 {kind.label}
               </option>
@@ -91,7 +100,8 @@ export function ZielFelder({
   update,
 }: {
   row: SplitRow;
-  amount: number | null;
+  /** Betrag des Teils, sonst des Umsatzes */
+  amount: number;
   optionen: {
     steuer: SteuerOptionen;
     darlehen: DarlehenOptionen;
@@ -112,7 +122,7 @@ export function ZielFelder({
           value={row.steuer}
           onChange={(steuer) => update({ steuer })}
           jahrFehler={error("jahr")}
-          zahlung={{ amount: amount || -1, bookingDate: buchungstag }}
+          zahlung={{ amount, bookingDate: buchungstag }}
         />
       </div>
     );

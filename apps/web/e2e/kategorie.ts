@@ -1,10 +1,10 @@
 import { EINNAHME_KATEGORIEN, EXPENSE_CATEGORIES, type EinnahmeKategorie, type ExpenseCategory } from "@haben/core";
 import { expect, type Locator } from "@playwright/test";
 import { searchCombobox } from "./einrichtung.ts";
+import { maskiert } from "./konto-name.ts";
 
 type Kategorie = ExpenseCategory | EinnahmeKategorie;
 
-const maskiert = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, (zeichen) => `\\${zeichen}`);
 const istEinnahme = (key: Kategorie): key is EinnahmeKategorie => Object.hasOwn(EINNAHME_KATEGORIEN, key);
 
 /** Der Name der Kategorie, ohne die Nummer des Kontos */

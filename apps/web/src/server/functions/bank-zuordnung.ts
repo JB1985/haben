@@ -54,9 +54,10 @@ export async function umsatzZuordnung(
     // Auf einem privaten Konto entfallen Angebote (#873), bei einem Zahlungsdienstleister bleiben die Gebühren (#2864)
     directKinds: direktBuchungenFuerKonto(rechtsform, konto).map((value) => {
       const name = directBookingLabel(value, rechtsform);
-      // Das Gegenkonto (#4566), bei „Privat“ nach der Richtung des Umsatzes Entnahme oder Einlage
-      const [, gegenkonto] = directPosting(value, detail && detail.transaction.amount > 0 ? 1 : -1, kontenrahmen, rechtsform);
-      return { value, name, label: mitNummer(name, gegenkonto!.account) };
+      // Das Gegenkonto je Richtung (#4566): „Privat“ ist Entnahme oder Einlage, in einer Aufteilung je Teil
+      const gegenkonto = (amount: 1 | -1) => directPosting(value, amount, kontenrahmen, rechtsform)[1]!.account;
+      const konten = { eingang: gegenkonto(1), ausgang: gegenkonto(-1) };
+      return { value, name, label: mitNummer(name, detail && detail.transaction.amount > 0 ? konten.eingang : konten.ausgang), konten };
     }),
     ueberzahlungAngeboten: aufKontoAngeboten("ueberzahlung", konto.purpose),
     ...(await zuordnungAuswahl(konto)),

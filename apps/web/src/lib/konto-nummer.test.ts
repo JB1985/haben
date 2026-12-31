@@ -3,13 +3,17 @@ import {
   bareinnahmePosting,
   DARLEHEN_TEIL_KEYS,
   darlehenPosting,
+  documentPosting,
   invoicePosting,
   type Kontenrahmen,
+  steuerartenFor,
+  steuerKontierung,
+  steuerzahlungPosting,
   TAX_TREATMENT_KEYS,
   totalsFromTaxes,
 } from "@haben/core";
 import { describe, expect, it } from "vitest";
-import { bareinnahmeKonto, behandlungKonto, behandlungText, darlehenTeile, eingangSteuerKonto, mitNummer, steuerzahlungKonto } from "./konto-nummer.ts";
+import { bareinnahmeKonto, behandlungKonto, behandlungText, darlehenTeile, eingangSteuerKonten, mitNummer, steuerzahlungKonto } from "./konto-nummer.ts";
 
 const KONTENRAHMEN: Kontenrahmen[] = ["SKR03", "SKR04"];
 const KALENDERJAHR = { beginnMonat: 1, gruendung: null };
@@ -38,11 +42,49 @@ describe("Kontonummern in Auswahllisten (#4566)", () => {
   });
 
   it("nennt am Beleg nach § 13b Steuer und Vorsteuer, für Kleinunternehmer ohne Vorsteuer; wo der Satz entscheidet, nichts", () => {
-    expect(eingangSteuerKonto("SKR04", "eu", false)).toBe("3837/1407");
-    expect(eingangSteuerKonto("SKR03", "drittland", false)).toBe(`${ACCOUNTS.SKR03.ustRc}/${ACCOUNTS.SKR03.vorsteuerRc}`);
-    expect(eingangSteuerKonto("SKR04", "bau", true)).toBe("3837");
-    expect(eingangSteuerKonto("SKR04", null, false)).toBeNull();
-    expect(eingangSteuerKonto("SKR04", "ig_erwerb", false)).toBeNull();
+    expect(eingangSteuerKonten("SKR04", "eu", false)).toBe("Umsatzsteuer 3837, Vorsteuer 1407");
+    expect(eingangSteuerKonten("SKR03", "drittland", false)).toBe(`Umsatzsteuer ${ACCOUNTS.SKR03.ustRc}, Vorsteuer ${ACCOUNTS.SKR03.vorsteuerRc}`);
+    expect(eingangSteuerKonten("SKR04", "bau", true)).toBe("Umsatzsteuer 3837");
+    expect(eingangSteuerKonten("SKR04", null, false)).toBeNull();
+    expect(eingangSteuerKonten("SKR04", "ig_erwerb", false)).toBeNull();
+  });
+
+  it.each(KONTENRAHMEN)("%s: nennt am Beleg nach § 13b die Konten, auf die er bucht", (kontenrahmen) => {
+    const summen = totalsFromTaxes([{ rate: 1900, base: 10_000, tax: 1_900 }]);
+    for (const art of ["eu", "drittland", "bau"] as const) {
+      for (const kleinunternehmer of [false, true]) {
+        const gebucht = documentPosting(summen, "edv", kontenrahmen, "einzelunternehmen", "bank", !kleinunternehmer, undefined, 0, art).map((z) => z.account);
+        const { ustRc, vorsteuerRc } = ACCOUNTS[kontenrahmen];
+        const genannt = eingangSteuerKonten(kontenrahmen, art, kleinunternehmer)!.match(/[0-9]{4}/g);
+        expect(genannt).toEqual([ustRc, vorsteuerRc].filter((konto) => gebucht.includes(konto)));
+      }
+    }
+  });
+
+  it.each(KONTENRAHMEN)("%s: nennt bei jeder Steuerzahlung nur ein Konto, auf das sie ganz bucht", (kontenrahmen) => {
+    const bookingDate = "2026-06-10";
+    let genannt = 0;
+    for (const rechtsform of ["einzelunternehmen", "gbr", "gmbh"] as const) {
+      for (const art of steuerartenFor(rechtsform)) {
+        for (const posten of ["steuer", "zinsen233a"] as const) {
+          for (const [jahr, amount] of [
+            [2026, -100],
+            [2025, -100],
+            [2025, 100],
+          ] as const) {
+            const angabe = { art, jahr, posten };
+            const konto = steuerzahlungKonto(kontenrahmen, rechtsform, KALENDERJAHR, angabe, { amount, bookingDate });
+            if (!konto) continue;
+            genannt++;
+            const kontierung = steuerKontierung(angabe, amount, bookingDate, kontenrahmen, rechtsform, false, KALENDERJAHR);
+            if (!kontierung.ok) throw new Error(`${art} ${posten} ${jahr}: Nummer ohne Buchung`);
+            const gebucht = steuerzahlungPosting(kontierung, amount, 0, kontenrahmen).map((z) => z.account);
+            expect(gebucht.filter((k) => k !== ACCOUNTS[kontenrahmen].bank)).toEqual([konto]);
+          }
+        }
+      }
+    }
+    expect(genannt).toBeGreaterThan(10);
   });
 
   it.each(KONTENRAHMEN)("%s: nennt das Konto, auf das eine Bareinnahme bucht", (kontenrahmen) => {
@@ -58,9 +100,18 @@ describe("Kontonummern in Auswahllisten (#4566)", () => {
   it("richtet das Konto einer Steuerzahlung nach Jahr und Richtung; was Haben nicht bucht, hat keine Nummer", () => {
     const konto = (jahr: number, betrag: number) =>
       steuerzahlungKonto("SKR04", "gmbh", KALENDERJAHR, { art: "kst", jahr, posten: "steuer" }, { amount: betrag, bookingDate: "2026-06-10" });
-    expect(new Set([konto(2026, -100), konto(2025, -100), konto(2025, 100)]).size).toBe(3);
+    expect(new Set([konto(2026, -100), konto(2025, 100)]).size).toBe(2);
+    // Eine Nachzahlung für ein Vorjahr verbraucht zuerst die Rückstellung, erst dann bucht sie auf den Steueraufwand
+    expect(konto(2025, -100)).toBeNull();
     const ust = { art: "ust", jahr: 2026, posten: "steuer" } as const;
     expect(steuerzahlungKonto("SKR04", "gmbh", KALENDERJAHR, ust, { amount: -100, bookingDate: "2026-06-10" })).toBeNull();
+  });
+
+  it("nennt auf einem privaten Konto keine Nummer für Steuern des Inhabers, weil Haben sie dort nicht bucht", () => {
+    const est = { art: "est", jahr: 2025, posten: "steuer" } as const;
+    const zahlung = { amount: -100, bookingDate: "2026-06-10" };
+    expect(steuerzahlungKonto("SKR04", "einzelunternehmen", KALENDERJAHR, est, zahlung)).toBe("2150");
+    expect(steuerzahlungKonto("SKR04", "einzelunternehmen", KALENDERJAHR, est, zahlung, true)).toBeNull();
   });
 
   it("nennt je Teil eines Darlehens das gebuchte Konto, Zinsen auf dem eigenen Zinskonto", () => {

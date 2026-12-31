@@ -37,13 +37,13 @@ export const behandlungText = (kontenrahmen: Kontenrahmen | null, treatment: Tax
   mitNummer(TAX_TREATMENTS[treatment].kurz, kontenrahmen && behandlungKonto(kontenrahmen, treatment, assetDisposal));
 
 /**
- * Steuerkonten einer Leistung nach § 13b UStG: geschuldete Steuer und Vorsteuer daraus, für Kleinunternehmer nur die Steuer.
+ * Steuerkonten einer Leistung nach § 13b UStG in Worten: geschuldete Steuer und Vorsteuer daraus, ohne Abzug nur die Steuer.
  * null bei ausgewiesener Steuer und beim Erwerb aus der EU: Dort legt erst der Steuersatz das Konto fest.
  */
-export function eingangSteuerKonto(kontenrahmen: Kontenrahmen, art: SelfAssessedTax | null, kleinunternehmer: boolean): string | null {
+export function eingangSteuerKonten(kontenrahmen: Kontenrahmen, art: SelfAssessedTax | null, ohneAbzug: boolean): string | null {
   if (art === null || art === "ig_erwerb") return null;
   const { ustRc, vorsteuerRc } = ACCOUNTS[kontenrahmen];
-  return kleinunternehmer ? ustRc : `${ustRc}/${vorsteuerRc}`;
+  return ohneAbzug ? `Umsatzsteuer ${ustRc}` : `Umsatzsteuer ${ustRc}, Vorsteuer ${vorsteuerRc}`;
 }
 
 /** Erlöskonto einer Bareinnahme ohne Rechnung */
@@ -55,16 +55,20 @@ export interface Steuerzahlung {
   bookingDate: string;
 }
 
-/** Gegenkonto einer Steuerzahlung; null, wo Haben die Angabe nicht bucht (etwa Umsatzsteuer des laufenden Jahres) */
+/**
+ * Gegenkonto einer Steuerzahlung; null, wo Haben die Angabe nicht bucht (Umsatzsteuer des laufenden Jahres, Steuern des
+ * Inhabers auf einem privaten Konto) und wo zuerst eine Rückstellung verbraucht wird, deren Rest erst beim Buchen feststeht
+ */
 export function steuerzahlungKonto(
   kontenrahmen: Kontenrahmen,
   rechtsform: Rechtsform,
   wirtschaftsjahr: WirtschaftsjahrEinstellung,
   angabe: Steuerangabe,
   zahlung: Steuerzahlung,
+  privatesKonto = false,
 ): string | null {
-  const kontierung = steuerKontierung(angabe, zahlung.amount, zahlung.bookingDate, kontenrahmen, rechtsform, false, wirtschaftsjahr);
-  return kontierung.ok ? kontierung.konto : null;
+  const kontierung = steuerKontierung(angabe, zahlung.amount, zahlung.bookingDate, kontenrahmen, rechtsform, privatesKonto, wirtschaftsjahr);
+  return kontierung.ok && !kontierung.rueckstellung ? kontierung.konto : null;
 }
 
 /** Konto je Teil einer Darlehensrate; `zinskonto`: Nummer des eigenen Zinskontos am Darlehen */

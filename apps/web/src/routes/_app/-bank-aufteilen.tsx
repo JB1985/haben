@@ -294,6 +294,7 @@ function SplitForm({
             target={row.target}
             candidates={splitCandidates}
             directKinds={directKinds}
+            amount={parsed[index] || tx.amount}
             error={error(`ziel-${row.key}`)}
             onChange={(target, item) => update(row.key, item ? { target, amount: signed(item.open) } : { target })}
           />
@@ -345,7 +346,7 @@ function SplitForm({
           )}
           <ZielFelder
             row={row}
-            amount={parsed[index] ?? null}
+            amount={parsed[index] || tx.amount}
             optionen={{ steuer: steuerOptionen, darlehen: darlehenOptionen, kategorie: kategorieOptionen, kostenstellen, kostenVorgabe, konten }}
             buchungstag={tx.bookingDate}
             error={(feld) => error(`${feld}-${row.key}`)}

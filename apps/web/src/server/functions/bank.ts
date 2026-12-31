@@ -147,7 +147,8 @@ export const getBankOverview = createServerFn({ method: "GET" })
       /** Darlehen mit Bestand und die Teile einer Rate */
       loans: loans.map((l) => ({
         value: l.id,
-        label: `${l.name} · Bestand ${formatEuro(l.balance)}`,
+        name: l.name,
+        bestand: `Bestand ${formatEuro(l.balance)}`,
         defaultKost1Id: l.defaultKost1Id,
         defaultKost2Id: l.defaultKost2Id,
         konten: loanKonten.get(l.id)!,

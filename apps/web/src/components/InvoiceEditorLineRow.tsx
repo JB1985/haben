@@ -145,7 +145,7 @@ export function LineZahlen({
   // Die Nummer steht unter dem Satz in der Liste, nicht im schmalen Feld; ohne wählbaren Satz nennt sie „Umsatzsteuer“
   const saetze =
     konten && fixedRate === null && assetDisposal !== undefined
-      ? STEUERSAETZE.map((s) => ({ ...s, description: revenueAccount(konten.kontenrahmen, "regulaer", Number(s.value), assetDisposal) }))
+      ? STEUERSAETZE.map((s) => ({ ...s, description: `Konto ${revenueAccount(konten.kontenrahmen, "regulaer", Number(s.value), assetDisposal)}` }))
       : STEUERSAETZE;
   return (
     <div className={mitRabatt ? "line-zahlen" : "line-zahlen line-zahlen-ohne-rabatt"}>

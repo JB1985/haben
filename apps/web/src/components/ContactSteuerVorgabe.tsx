@@ -61,7 +61,7 @@ export function steuerVorgabeGruppen(kleinunternehmer: boolean, kontenrahmen: Ko
       // Gesperrtes steht im geschlossenen Feld nur, wenn es vor dem Wechsel der Kleinunternehmerregelung gespeichert wurde
       .map((o) => ({
         ...o,
-        ...(o.disabledReason ? { closedLabel: giltNicht(behandlungText(kontenrahmen, o.value as TaxTreatment)) } : AM_KONTAKT[o.value as TaxTreatment]),
+        ...(o.disabledReason ? { closedLabel: giltNicht(TAX_TREATMENTS[o.value as TaxTreatment].kurz) } : AM_KONTAKT[o.value as TaxTreatment]),
       }))
       .sort((a, b) => Number(Boolean(a.disabledReason)) - Number(Boolean(b.disabledReason))),
   }));
