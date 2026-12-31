@@ -5,12 +5,11 @@ import {
   aufKontoAngeboten,
   direktBuchungenFuerKonto,
   directBookingLabel,
-  directPosting,
   direktKategorienFuerKonto,
   kategorienMitKonto,
   sphaerenAktiv,
 } from "@haben/core";
-import { mitNummer } from "../../lib/konto-nummer.ts";
+import { buchungsartKonten, mitNummer } from "../../lib/konto-nummer.ts";
 import { auszugZumUmsatz, dauerbelegReiheZu, klaerungView, neutralizationView, type transactionDetail, vonHand } from "../modules/bank/index.ts";
 import { ownAccountsOverview } from "../modules/eigene-konten/index.ts";
 import { loadCompany } from "../modules/stammdaten/index.ts";
@@ -54,9 +53,7 @@ export async function umsatzZuordnung(
     // Auf einem privaten Konto entfallen Angebote (#873), bei einem Zahlungsdienstleister bleiben die Gebühren (#2864)
     directKinds: direktBuchungenFuerKonto(rechtsform, konto).map((value) => {
       const name = directBookingLabel(value, rechtsform);
-      // Das Gegenkonto je Richtung (#4566): „Privat“ ist Entnahme oder Einlage, in einer Aufteilung je Teil
-      const gegenkonto = (amount: 1 | -1) => directPosting(value, amount, kontenrahmen, rechtsform)[1]!.account;
-      const konten = { eingang: gegenkonto(1), ausgang: gegenkonto(-1) };
+      const konten = buchungsartKonten(value, kontenrahmen, rechtsform);
       return { value, name, label: mitNummer(name, detail && detail.transaction.amount > 0 ? konten.eingang : konten.ausgang), konten };
     }),
     ueberzahlungAngeboten: aufKontoAngeboten("ueberzahlung", konto.purpose),

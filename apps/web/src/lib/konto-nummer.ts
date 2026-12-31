@@ -6,6 +6,8 @@ import {
   DARLEHEN_TEIL_KEYS,
   type DarlehenTeil,
   darlehenPosting,
+  type DirectBooking,
+  directPosting,
   fixedRate,
   type Kontenrahmen,
   type Rechtsform,
@@ -44,6 +46,12 @@ export function eingangSteuerKonten(kontenrahmen: Kontenrahmen, art: SelfAssesse
   if (art === null || art === "ig_erwerb") return null;
   const { ustRc, vorsteuerRc } = ACCOUNTS[kontenrahmen];
   return ohneAbzug ? `Umsatzsteuer ${ustRc}` : `Umsatzsteuer ${ustRc}, Vorsteuer ${vorsteuerRc}`;
+}
+
+/** Gegenkonto einer Buchungsart je Richtung: „Privat“ ist Entnahme oder Einlage, in einer Aufteilung je Teil */
+export function buchungsartKonten(art: DirectBooking, kontenrahmen: Kontenrahmen, rechtsform: Rechtsform): { eingang: string; ausgang: string } {
+  const gegenkonto = (amount: 1 | -1) => directPosting(art, amount, kontenrahmen, rechtsform)[1]!.account;
+  return { eingang: gegenkonto(1), ausgang: gegenkonto(-1) };
 }
 
 /** Erlöskonto einer Bareinnahme ohne Rechnung */

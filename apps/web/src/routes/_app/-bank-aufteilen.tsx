@@ -256,8 +256,7 @@ function SplitForm({
   const [rows, setRows] = useState<SplitRow[]>(() => startZeilen(tx, initial, zweiteZeile, start, gegenposten ?? []));
 
   const parsed = rows.map((r) => parseEuro(r.amount));
-  const sum = parsed.reduce<number>((s, p) => s + (p ?? 0), 0);
-  const rest = tx.open - sum;
+  const rest = tx.open - parsed.reduce<number>((s, p) => s + (p ?? 0), 0);
   const sources = reassignmentDetail.reassignment;
   const { form, error, check } = useSubmitCheck(
     teilFehler(rows, parsed, rest, tx.open, sources, Boolean(gbrPartners), reassignmentDetail.privatKonto, tx.bookingDate),

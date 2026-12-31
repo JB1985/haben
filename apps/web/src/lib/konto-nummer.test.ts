@@ -13,7 +13,16 @@ import {
   totalsFromTaxes,
 } from "@haben/core";
 import { describe, expect, it } from "vitest";
-import { bareinnahmeKonto, behandlungKonto, behandlungText, darlehenTeile, eingangSteuerKonten, mitNummer, steuerzahlungKonto } from "./konto-nummer.ts";
+import {
+  buchungsartKonten,
+  bareinnahmeKonto,
+  behandlungKonto,
+  behandlungText,
+  darlehenTeile,
+  eingangSteuerKonten,
+  mitNummer,
+  steuerzahlungKonto,
+} from "./konto-nummer.ts";
 
 const KONTENRAHMEN: Kontenrahmen[] = ["SKR03", "SKR04"];
 const KALENDERJAHR = { beginnMonat: 1, gruendung: null };
@@ -85,6 +94,13 @@ describe("Kontonummern in Auswahllisten (#4566)", () => {
       }
     }
     expect(genannt).toBeGreaterThan(10);
+  });
+
+  it("nennt bei „Privat“ für einen Eingang die Einlage, für einen Ausgang die Entnahme, in der GmbH beide Male dasselbe Konto", () => {
+    expect(buchungsartKonten("privat", "SKR04", "einzelunternehmen")).toEqual({ eingang: "2180", ausgang: "2100" });
+    expect(buchungsartKonten("privat", "SKR03", "einzelunternehmen")).toEqual({ eingang: "1890", ausgang: "1800" });
+    const { eingang, ausgang } = buchungsartKonten("privat", "SKR04", "gmbh");
+    expect(eingang).toBe(ausgang);
   });
 
   it.each(KONTENRAHMEN)("%s: nennt das Konto, auf das eine Bareinnahme bucht", (kontenrahmen) => {
