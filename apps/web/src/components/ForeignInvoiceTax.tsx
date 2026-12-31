@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
+import { KategorieAbweichung } from "./ForeignInvoiceAbweichung.tsx";
 import {
   type Belegart,
   belegartWorte,
@@ -86,7 +87,7 @@ export function TaxSection({
   euKunde,
   rows,
   onRows,
-  children,
+  abweichung,
 }: {
   /** Wie der Beleg in den Hinweisen heißt */
   art?: Belegart;
@@ -105,8 +106,8 @@ export function TaxSection({
   onExemptionReason: (reason: string) => void;
   rows: TaxRow[];
   onRows: (rows: TaxRow[]) => void;
-  /** Am Ende des Abschnitts, etwa die Bestätigung einer abweichenden E-Rechnung */
-  children?: ReactNode;
+  /** Bestätigung, wenn die E-Rechnung eine andere Steuerkategorie nennt */
+  abweichung?: ComponentProps<typeof KategorieAbweichung> | undefined;
 }) {
   const { wort, mehrzahl, betrag } = belegartWorte(art);
   return (
@@ -185,7 +186,7 @@ export function TaxSection({
           )}
         </Field>
       )}
-      {children}
+      {abweichung && <KategorieAbweichung {...abweichung} />}
     </section>
   );
 }
