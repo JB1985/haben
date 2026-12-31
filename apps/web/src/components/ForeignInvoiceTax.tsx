@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   type Belegart,
   belegartWorte,
@@ -85,6 +86,7 @@ export function TaxSection({
   euKunde,
   rows,
   onRows,
+  children,
 }: {
   /** Wie der Beleg in den Hinweisen heißt */
   art?: Belegart;
@@ -103,6 +105,8 @@ export function TaxSection({
   onExemptionReason: (reason: string) => void;
   rows: TaxRow[];
   onRows: (rows: TaxRow[]) => void;
+  /** Am Ende des Abschnitts, etwa die Bestätigung einer abweichenden E-Rechnung */
+  children?: ReactNode;
 }) {
   const { wort, mehrzahl, betrag } = belegartWorte(art);
   return (
@@ -181,6 +185,7 @@ export function TaxSection({
           )}
         </Field>
       )}
+      {children}
     </section>
   );
 }

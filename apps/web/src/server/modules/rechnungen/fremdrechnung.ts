@@ -8,7 +8,7 @@ import { loadCompany, type Company } from "../stammdaten/index.ts";
 import { isUniqueViolation } from "../../errors.ts";
 import { openBooks } from "../buchhaltung/index.ts";
 import { InvoiceError } from "./invoice-error.ts";
-import { behandlungNachAngaben, proposedTreatment } from "./fremdrechnung-steuerkategorie.ts";
+import { behandlungNachAngaben, kategorienDerDatei, proposedTreatment } from "./fremdrechnung-steuerkategorie.ts";
 import { pruefeUmsatzgrenze, type UmsatzStand } from "./umsatzgrenze.ts";
 import { passtZumKaeufer } from "./passt-zum-kaeufer.ts";
 import { assertForeignNumberingCurrent, raiseCounterForForeignNumber } from "./fremdnummer-kreis.ts";
@@ -64,6 +64,8 @@ export const foreignInvoiceSchema = z.object({
   exemptionReason: z.string().trim().max(500).default(""),
   /** Tatsächlicher Leistungsort wie im Rechnungseditor (#1392); null = ungeklärt, nie aus der Kundenanschrift abgeleitet */
   taxDetails: outgoingTaxDetailsSchema,
+  /** trotz abweichender Steuerkategorie in der E-Rechnung übernehmen */
+  kategorieAbweichungUebernehmen: z.boolean().optional(),
   /** Netto und Steuer je Steuersatz (Basispunkte), wie auf der Rechnung ausgewiesen */
   taxes: z
     .array(z.strictObject({ rate: z.number().int().min(0).max(10_000), net: cents, tax: cents }))
@@ -224,6 +226,8 @@ export interface ForeignInvoiceProposal extends FremdReferenzen {
   serviceFrom: string | null;
   serviceTo: string | null;
   taxTreatment: TaxTreatment;
+  /** Steuerkategorien der E-Rechnung mit passenden Behandlungen, für die Bestätigung bei Abweichung */
+  kategorien?: { code: string; behandlungen: readonly TaxTreatment[] }[];
   taxes: { rate: number; net: number; tax: number }[];
   /** Verkauf aus dem Anlagevermögen (#2873); eine E-Rechnung kennt das Kennzeichen nicht, nur die Angaben der REST-API */
   assetDisposal: boolean;
@@ -342,6 +346,7 @@ async function proposalOfFile(read: ForeignRead, startInHaben?: StartInHaben, an
     serviceTo: invoice.serviceTo ?? null,
     taxTreatment: await proposedTreatment(invoice, company.kleinunternehmer),
     taxes,
+    kategorien: kategorienDerDatei(invoice),
     assetDisposal: false,
     kost1Id: null,
     kost2Id: null,

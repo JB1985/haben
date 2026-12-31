@@ -519,6 +519,28 @@ test("Storno oder Korrektur zu einer Rechnung vor dem Start: unbezahlt ins Archi
   await axeInAllenAnsichten(page, "vor dem Start: gesperrt");
 });
 
+test("Falsche Steuerkategorie in der E-Rechnung: erst nach Bestätigung übernehmen", async () => {
+  const beispiel = sampleDocument({
+    number: "SHOP-K1",
+    taxTreatment: "nicht_steuerbar",
+    lines: [{ description: "Webhosting", quantity: 1000, unit: "Psch.", unitPrice: 2400, taxRate: 0 }],
+  });
+  await formularOeffnen(page);
+  await datei(page, "SHOP-K1.pdf", Buffer.from((await buildEInvoice(beispiel)).pdf));
+  await page.getByLabel("Steuerbehandlung").selectOption("steuerfrei_vorsteuer");
+  await page.getByLabel("Befreiungsvorschrift").fill("Steuerfrei nach § 4 Nr. 2 UStG");
+  await kundeWaehlen(page, KUNDE);
+  const haken = page.getByRole("checkbox", { name: /Trotz Steuerkategorie O in der E-Rechnung/ });
+  await expect(haken).not.toBeChecked();
+  await uebernehmen(page);
+  await expect(page.getByRole("alert")).toContainText("passt nicht zu den Angaben: Steuerkategorie O");
+  await haken.check();
+  expect(await axeVerstoesse(page)).toEqual([]);
+  await uebernehmen(page);
+  await page.waitForURL(/rechnungen\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: "Rechnung SHOP-K1" })).toBeVisible();
+});
+
 test("Keine Seitenfehler im ganzen Durchlauf", () => {
   expect(pageErrors).toEqual([]);
 });

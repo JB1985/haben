@@ -3,6 +3,7 @@ import type { IncomingInvoice } from "@haben/dokumente";
 import { kleinunternehmerStand, loadCompany } from "../stammdaten/index.ts";
 import type { ForeignInvoiceProposal } from "./fremdrechnung.ts";
 import type { ForeignInvoiceAngaben } from "./fremdrechnung-angaben.ts";
+import { TREATMENTS_OF_CATEGORY } from "./fremdrechnung-kategorien.ts";
 
 /** Steuerkategorie der E-Rechnung (UNCL 5305) und die Behandlung, die Haben dafür vorschlägt; der Nutzer bestätigt sie */
 const TREATMENT_OF_CATEGORY: Record<string, TaxTreatment> = { AE: "reverse_charge", K: "ig_lieferung", G: "ausfuhr", E: "steuerfrei", O: "drittland" };
@@ -42,3 +43,7 @@ export async function behandlungNachAngaben(
   if (vorschlag.cancels || invoice.serviceFrom || invoice.serviceTo || (!leistungVon && !leistungBis)) return vorschlag.taxTreatment;
   return proposedTreatment(invoice, (await loadCompany()).kleinunternehmer, { belegdatum: invoice.issueDate, leistungVon, leistungBis });
 }
+
+/** je Steuerkategorie der Datei die Behandlungen, die dazu passen */
+export const kategorienDerDatei = (invoice: IncomingInvoice) =>
+  [...new Set(invoice.taxes.map((t) => t.category))].map((code) => ({ code, behandlungen: TREATMENTS_OF_CATEGORY[code] ?? [] }));

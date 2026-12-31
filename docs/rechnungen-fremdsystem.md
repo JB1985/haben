@@ -128,6 +128,10 @@ Eine eingebettete E-Rechnung muss zu deinen Angaben passen.
 - **Zur [Regelbesteuerung](einrichtung-kleinunternehmer.md#wechsel-zur-regelbesteuerung):** Das Formular bietet § 19 wie der Editor an, wenn die Leistung noch unter § 19 fällt ([Umsatzsteuer der Rechnung](rechnungen-kleinunternehmer.md#nach-dem-wechsel-zur-regelbesteuerung)); bei Steuerkategorie E schlägt Haben ihn dann vor.
 - **Zum [Kleinunternehmer](einrichtung-kleinunternehmer.md#wechsel-zum-kleinunternehmer):** Für eine Leistung aus einem Jahr davor bietet es alle Behandlungen außer § 19 an und schlägt die aus der E-Rechnung vor.
 
+## Falsche Steuerkategorie in der E-Rechnung
+
+Passt die Steuerkategorie der Datei nicht zur gewählten Behandlung, etwa O statt AE bei Reverse Charge, erscheint im Formular ein Haken **Trotz Steuerkategorie … übernehmen**. Mit ihm übernimmt Haben die Rechnung so, wie du sie angibst. Nummer, Datum und Beträge müssen weiter übereinstimmen. Die Datei bleibt unverändert archiviert und widerspricht dann der Buchung; lass die Rechnungsstellung im Fremdsystem berichtigen. **Alle eindeutigen übernehmen** und die REST-API übernehmen solche Rechnungen nicht.
+
 ## Was nicht geht
 
 | Geht nicht | was du tust |

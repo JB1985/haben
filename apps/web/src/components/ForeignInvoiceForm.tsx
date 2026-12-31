@@ -20,6 +20,7 @@ import { adoptForeignInvoiceFn, type readForeignInvoice } from "../server/functi
 import { EMPTY_DETAILS } from "./OutgoingTaxFields.tsx";
 import { replaceContactChoice, savedAsChoice } from "./ContactCombobox.tsx";
 import { DatumFeld } from "./DatumFeld.tsx";
+import { KategorieAbweichung, useKategorieAbweichung } from "./ForeignInvoiceAbweichung.tsx";
 import { Field } from "./Field.tsx";
 import { ForeignBookingPreview } from "./ForeignBookingPreview.tsx";
 import { ForeignInvoiceCostCenters, type ForeignCostCenters, kostenstellenText } from "./ForeignInvoiceCostCenters.tsx";
@@ -143,7 +144,13 @@ function useSteuer(read: Read) {
   };
 }
 
-type SteuerProps = { read: Read; basics: Basics; steuer: ReturnType<typeof useSteuer>; kunde: Read["customers"][number] | undefined };
+type SteuerProps = {
+  children?: React.ReactNode;
+  read: Read;
+  basics: Basics;
+  steuer: ReturnType<typeof useSteuer>;
+  kunde: Read["customers"][number] | undefined;
+};
 
 /** Frage nach Privatkunde und Art der Leistung bei einem Kunden im EU-Ausland (#3656), als Eigenschaft von `TaxSection` */
 function euKundeFrage({ read, basics, steuer, kunde }: SteuerProps) {
@@ -168,7 +175,9 @@ function Umsatzsteuer(props: SteuerProps) {
       euKunde={euKundeFrage(props)}
       kleinunternehmer={read.kleinunternehmer}
       kleinunternehmerAmLeistungstag={kuAmLeistungstag(read, basics)}
-    />
+    >
+      {props.children}
+    </TaxSection>
   );
 }
 
@@ -230,9 +239,10 @@ export function ForeignInvoiceForm({
   const zuordnung = kostenstellenText(read.kostenstellen, kosten);
   /** Änderungen an Kunden über den Stift, damit „So wird gebucht“ neu rechnet */
   const [kontaktStand, setKontaktStand] = useState(0);
+  const abweichung = useKategorieAbweichung(read.proposal.kategorien, steuer.treatment);
   /** Was „Übernehmen“ schickt und woraus „So wird gebucht“ rechnet */
   const angaben = (taxes: Taxes) =>
-    rechnungsPayload(basics, contactId, steuer, { ...referenzen, ...kosten, empfaenger: empfaenger.angabe(sammelkontakt) }, taxes);
+    rechnungsPayload(basics, contactId, steuer, { ...referenzen, ...kosten, ...abweichung.angaben, empfaenger: empfaenger.angabe(sammelkontakt) }, taxes);
 
   const pruefung = useSubmitCheck({ kunde: contactId ? null : KUNDE_FEHLT }, { feldregeln: true });
   /** Die geprüften Angaben, solange die Rückfrage offen ist */
@@ -285,7 +295,9 @@ export function ForeignInvoiceForm({
         >
           {sammelkontakt && <EmpfaengerFeld empfaenger={empfaenger} />}
         </CustomerSection>
-        <Umsatzsteuer read={read} basics={basics} steuer={steuer} kunde={kunde} />
+        <Umsatzsteuer read={read} basics={basics} steuer={steuer} kunde={kunde}>
+          <KategorieAbweichung {...abweichung} />
+        </Umsatzsteuer>
         <ForeignInvoiceCostCenters art={art} kostenstellen={read.kostenstellen} value={kosten} onChange={setKosten} />
         <ForeignInvoiceReferences value={referenzen} onChange={setReferenzen} />
         <ForeignBookingPreview
